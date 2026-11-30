@@ -16,6 +16,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauthentication "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	database "github.com/faustbrian/go-postgres"
@@ -80,7 +81,7 @@ func TestPasskeyEnrollmentRequiresOriginalSelfActionCustody(t *testing.T) {
 			r.Primary.Caller = original.Primary.Caller.Clone()
 			switch name {
 			case "missing-proof":
-				r.Primary.Proof = auth.ReauthenticationProof{}
+				r.Primary.Proof = proofauthentication.ReauthenticationProof{}
 			case "changed-proof":
 				r.Primary.Proof.Proof.Method = "passkey"
 			case "different-action":

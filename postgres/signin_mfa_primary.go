@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"reflect"
 
-	auth "github.com/faustbrian/go-authentication/v2"
+	auth "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-capability/v2"

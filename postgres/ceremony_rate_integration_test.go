@@ -8,6 +8,7 @@ import (
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauthentication "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	passkey "github.com/faustbrian/go-passkey"
@@ -29,7 +30,7 @@ func TestRegistrationRateSourceAuthenticatesOriginalCustodyWithoutConsumption(t 
 			r.Primary.Caller = request.Primary.Caller.Clone()
 			switch scenario {
 			case "missing-proof":
-				r.Primary.Proof = auth.ReauthenticationProof{}
+				r.Primary.Proof = proofauthentication.ReauthenticationProof{}
 			case "wrong-proof-action":
 				r.Primary.Proof.Action = enrollmentOperation(false).OperationID
 			case "foreign-session":

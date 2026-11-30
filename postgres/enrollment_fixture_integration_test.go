@@ -17,6 +17,7 @@ import (
 	"github.com/faustbrian/go-audit"
 	auditpg "github.com/faustbrian/go-audit/postgres"
 	auth "github.com/faustbrian/go-authentication/v2"
+	proofauthentication "github.com/faustbrian/go-authentication/v3"
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
@@ -203,7 +204,7 @@ INSERT INTO identity_mfa.factor_authorities VALUES('01ARZ3NDEKTSV4RRFFQ69G5FAV',
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: auth.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Subject: "01ARZ3NDEKTSV4RRFFQ69G5FAW", Method: "password", Assurance: auth.AssuranceSingleFactor, Purpose: "session-issue", Audience: "passkey-fixture", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}
+	metadata := session.AuthenticationMetadata{Kind: session.AuthenticationVerified, Proof: proofauthentication.Proof{ID: "abcdefghijklmnopqrstuv", Tenant: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Subject: "01ARZ3NDEKTSV4RRFFQ69G5FAW", Method: "password", Assurance: proofauthentication.AssuranceSingleFactor, Purpose: "session-issue", Audience: "passkey-fixture", IssuedAt: now.Add(-time.Second), ExpiresAt: now.Add(time.Minute)}, ProofVersion: 1, CredentialID: "password", CredentialVersion: 1}
 	record, err := session.NewSession(session.SessionSpec{SessionID: "session-a", FamilyID: "family-a", TenantID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", UserID: "01ARZ3NDEKTSV4RRFFQ69G5FAW", Audience: "passkey-fixture", Version: 1, FamilyVersion: 1, Remember: remember, Authority: vector, Lookup: digest, Authentication: metadata, IssuedAt: now, LastActivityAt: now})
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +349,7 @@ func (f *enrollmentFixture) actionRequest(t *testing.T, action string) Registrat
 	defer secret.Destroy()
 	caller := authorization.DecisionContext{PolicyRevision: 1, CorrelationID: "passkey-consumer", Request: authorization.Request{Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: "01ARZ3NDEKTSV4RRFFQ69G5FAW"}, Tenant: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Action: "identity.password.verify", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.password.verify"}}}
 	proof, err := f.proofs.Verify(f.ctx, passwordpg.ReauthenticationRequest{TenantID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", Session: f.bearer, Password: secret, Target: passwordpg.ReauthenticationTarget{Purpose: "identity.password.verify", Action: action, Audience: "passkey-enrollment"}, Caller: caller, Network: "127.0.0.1", Device: "passkey-browser"})
-	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted || proof.Proof == (auth.ReauthenticationProof{}) {
+	if err != nil || proof.Outcome != identity.CommitOutcomeCommitted || proof.Proof == (proofauthentication.ReauthenticationProof{}) {
 		t.Fatal("genuine native action proof", err)
 	}
 	id, err := identity.NewCommandID()

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Consume authentication v3 proof and assurance contracts while retaining
+  stable v2 bearer credentials. Ceremony custody, original proof deadlines,
+  session authority and durable passkey effects are unchanged.
+
 - Admit explicitly selected completed passkey/TOTP sessions to resident-key
   removal. Retain original factor/enrollment authority, fresh action-bound UV,
   independent remaining-key safety and atomic session invalidation. The
