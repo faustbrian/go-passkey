@@ -128,7 +128,7 @@ func (p *sessionEnrollmentInvocation) CreateCeremony(ctx context.Context, input 
 			return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, identity.ForbiddenError{}
 		}
 	}
-	fields, err := p.participant().Fields()
+	fields, err := p.participant().Fields() //nolint:nilaway // both branches above set creation or authorization from a *webauthnpg.Store constructor that returns non-nil whenever its error is nil.
 	if err != nil {
 		return webauthn.CeremonyRecord{}, webauthn.Challenge{}, identity.CommitOutcomeInvalid, err
 	}
@@ -289,7 +289,8 @@ func (p *sessionEnrollmentInvocation) execute(ctx context.Context, fields []iden
 	if err != nil {
 		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown}, err
 	}
-	defer coordinator.Abort(work, identity.UnavailableError{})
+	abortCoordinator, abortWork := coordinator, work
+	defer func() { _, _ = abortCoordinator.Abort(abortWork, identity.UnavailableError{}) }()
 	result, err = coordinator.ApplyFeature(ctx, work, command)
 	if err != nil {
 		return coordinator.Abort(work, err)

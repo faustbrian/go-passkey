@@ -30,7 +30,7 @@ func TestSessionDeleteRetainsOriginalCustodyAndExplicitProjection(t *testing.T) 
 	if err != nil || fields.IdempotencyKey != key || fields.CeremonyID != "private-original-ceremony" || &fields.Response[0] != &response[0] {
 		t.Fatal("removal completion lost original borrowed assertion/key")
 	}
-	projected, err := fields.SessionDeleteRequest.Bindings()
+	projected, err := fields.Bindings()
 	if err != nil || projected.ReferenceID != got.ReferenceID || projected.ExpectedVersion != got.ExpectedVersion {
 		t.Fatal("completion replaced original mutation intent")
 	}

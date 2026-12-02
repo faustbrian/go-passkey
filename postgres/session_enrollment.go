@@ -66,9 +66,10 @@ func (SessionEnrollmentService) MarshalText() ([]byte, error) { return nil, pass
 
 func sessionEnrollmentOperation(stage int) identity.FeatureOperation {
 	id, schema := "identity.passkey.register-options", "identity.passkey.register-options.session-assertion-options-v1"
-	if stage == 1 {
+	switch stage {
+	case 1:
 		schema = "identity.passkey.register-options.session-registration-options-v1"
-	} else if stage == 2 {
+	case 2:
 		id, schema = "identity.passkey.register-verify", "identity.passkey.register-verify.session-registration-v1"
 	}
 	return identity.FeatureOperation{Owner: "passkey", OperationID: id, SchemaID: schema, SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}

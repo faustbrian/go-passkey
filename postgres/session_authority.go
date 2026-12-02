@@ -38,7 +38,7 @@ func PasskeyAuthorityKey(namespace string, tenant identity.TenantID, user identi
 	_, _ = h.Write([]byte("golib.identity.passkey.authority.v1\x00"))
 	for _, id := range ids {
 		var size [2]byte
-		binary.BigEndian.PutUint16(size[:], uint16(len(id)))
+		binary.BigEndian.PutUint16(size[:], uint16(len(id))) //nolint:gosec // G115: ParseIdentifierID above limits every ID to 128 bytes.
 		_, _ = h.Write(size[:])
 		_, _ = h.Write([]byte(id))
 	}

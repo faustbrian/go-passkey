@@ -130,6 +130,8 @@ func optionsMetadata(ctx context.Context, coordinator *kernel.Coordinator, q ide
 			err = identity.NotCommittedError{CommandID: q.CommandID}
 		case identity.CommitOutcomeUnknown:
 			err = identity.UnknownCommitError{CommandID: q.CommandID}
+		case identity.CommitOutcomeInvalid, identity.CommitOutcomeConflict:
+			fallthrough
 		default:
 			err = identity.UnavailableError{}
 		}

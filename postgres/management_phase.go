@@ -156,7 +156,8 @@ func (p *managementInvocation) execute(ctx context.Context, coordinator *kernel.
 	if err != nil {
 		return identity.CommandResult{Binding: p.binding(), Outcome: identity.CommitOutcomeUnknown}, err
 	}
-	defer coordinator.Abort(work, identity.UnavailableError{})
+	abortCoordinator, abortWork := coordinator, work
+	defer func() { _, _ = abortCoordinator.Abort(abortWork, identity.UnavailableError{}) }()
 	result, err = coordinator.ApplyFeature(ctx, work, command)
 	if err != nil {
 		return coordinator.Abort(work, err)
