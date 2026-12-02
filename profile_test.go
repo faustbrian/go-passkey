@@ -23,7 +23,7 @@ func TestOpaqueUserHandlePreservesStoredBytesWithoutAliasing(t *testing.T) {
 	}
 	first[0] = 98
 	second, _ := handle.Bytes()
-	if second[0] != 37 {
+	if len(second) == 0 || second[0] != 37 {
 		t.Fatal("returned bytes alias identity handle")
 	}
 	// Explicit persisted all-zero bytes are distinct from the invalid Go zero.
@@ -73,7 +73,7 @@ func TestOpaqueUserHandleGenerationRequiresLiveContext(t *testing.T) {
 	if _, err := policy.Generate(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled generation ignored caller", err)
 	}
-	if _, err := policy.Generate(nil); !errors.Is(err, ErrInvalidInput) {
+	if _, err := policy.Generate(nil); !errors.Is(err, ErrInvalidInput) { //nolint:staticcheck // SA1012: nil is the rejected input under test.
 		t.Fatal("nil context generated a handle", err)
 	}
 }

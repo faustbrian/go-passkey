@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Ignore the deferred coordinator abort result explicitly, use a tagged
+  stage switch and list every commit outcome in recovery for the Golib lint
+  floor. Behavior is unchanged.
 - Consume authentication v3 proof and assurance contracts while retaining
   stable v2 bearer credentials. Ceremony custody, original proof deadlines,
   session authority and durable passkey effects are unchanged.

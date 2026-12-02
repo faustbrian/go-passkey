@@ -30,7 +30,7 @@ func TestOriginalCeremonyRateDataRejectsImplicitDisclosure(t *testing.T) {
 			t.Fatal("original rate custody escaped through JSON", err)
 		}
 		marshaler := value.(interface{ MarshalText() ([]byte, error) })
-		if data, err := marshaler.MarshalText(); data != nil || err != session.ErrSecretSerialization {
+		if data, err := marshaler.MarshalText(); data != nil || err != session.ErrSecretSerialization { //nolint:errorlint // the exact sentinel is the asserted contract
 			t.Fatal("original rate custody escaped through text", err)
 		}
 	}

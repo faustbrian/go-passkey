@@ -341,7 +341,8 @@ func (p *signinInvocation) execute(ctx context.Context, command identity.Command
 	if err != nil {
 		return identity.CommandResult{Binding: b, Outcome: identity.CommitOutcomeUnknown}, err
 	}
-	defer coordinator.Abort(w, identity.UnavailableError{})
+	abortCoordinator, abortWork := coordinator, w
+	defer func() { _, _ = abortCoordinator.Abort(abortWork, identity.UnavailableError{}) }()
 	result, err = coordinator.ApplyFeature(ctx, w, command)
 	if err != nil {
 		return coordinator.Abort(w, err)

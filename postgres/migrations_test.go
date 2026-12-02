@@ -18,7 +18,7 @@ func TestMappingHistoryIsForwardOnlyAndContextBound(t *testing.T) {
 	if history, err := (MigrationSource{}).Load(ctx); !errors.Is(err, context.Canceled) || history != nil {
 		t.Fatal("canceled history returned partial work", err)
 	}
-	if history, err := (MigrationSource{}).Load(nil); err == nil || history != nil {
+	if history, err := (MigrationSource{}).Load(nil); err == nil || history != nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
 		t.Fatal("nil context accepted")
 	}
 }
@@ -39,7 +39,7 @@ func TestMetadataHistoryRequiresExplicitFreeAllocationAndContext(t *testing.T) {
 	if history, err := source.Load(ctx); !errors.Is(err, context.Canceled) || history != nil {
 		t.Fatal("canceled metadata suffix returned partial history", err)
 	}
-	if history, err := source.Load(nil); err == nil || history != nil {
+	if history, err := source.Load(nil); err == nil || history != nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
 		t.Fatal("nil metadata context accepted")
 	}
 }

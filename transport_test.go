@@ -77,7 +77,7 @@ func TestTransportRecordsRetainRedactionAndSerializationContracts(t *testing.T) 
 			if !ok {
 				t.Fatal("released text-marshaler method was lost")
 			}
-			if data, err := value.MarshalText(); err != wantError || data != nil {
+			if data, err := value.MarshalText(); err != wantError || data != nil { //nolint:errorlint // the exact sentinel is the asserted contract
 				t.Fatal("released text denial changed", err)
 			}
 		})

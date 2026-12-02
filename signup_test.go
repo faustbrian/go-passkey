@@ -57,10 +57,10 @@ func TestSignupRecordsRejectImplicitDisclosure(t *testing.T) {
 					}
 				}
 			}
-			if data, err := test.value.MarshalJSON(); data != nil || err != session.ErrSecretSerialization {
+			if data, err := test.value.MarshalJSON(); data != nil || err != session.ErrSecretSerialization { //nolint:errorlint // the exact sentinel is the asserted contract
 				t.Fatal("signup JSON denial lost its exact sentinel")
 			}
-			if data, err := test.value.MarshalText(); data != nil || err != session.ErrSecretSerialization {
+			if data, err := test.value.MarshalText(); data != nil || err != session.ErrSecretSerialization { //nolint:errorlint // the exact sentinel is the asserted contract
 				t.Fatal("signup text denial lost its exact sentinel")
 			}
 			for _, nested := range []any{test.value, struct{ Value any }{test.value}, []any{test.value}} {

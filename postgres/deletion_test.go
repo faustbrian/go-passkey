@@ -19,7 +19,7 @@ func TestDeletionServiceRequiresActualOwnersAndDeniesZero(t *testing.T) {
 	if out, err := owner.Delete(context.Background(), passkey.DeleteRequest{}); err == nil || out.CommandID != "" {
 		t.Fatal("zero deletion service admitted mutation")
 	}
-	if out, err := owner.Delete(nil, passkey.DeleteRequest{}); err == nil || out.CommandID != "" {
+	if out, err := owner.Delete(nil, passkey.DeleteRequest{}); err == nil || out.CommandID != "" { //nolint:staticcheck // SA1012: nil is the rejected input under test.
 		t.Fatal("nil context enabled deletion")
 	}
 	config := DeletionConfig{ManagementConfig: ManagementConfig{RPNamespace: "sensitive-removal-rp", RPID: "private-removal.example", ProofAudience: "sensitive-removal-audience"}}

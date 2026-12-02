@@ -21,7 +21,7 @@ func TestManagementServiceRequiresActualOwnersAndDeniesZero(t *testing.T) {
 	if out, err := s.Update(context.Background(), passkey.UpdateRequest{}); err == nil || out.CommandID != "" || out.Credential != nil {
 		t.Fatal("zero management service mutated or disclosed metadata")
 	}
-	if out, err := s.Update(nil, passkey.UpdateRequest{}); err == nil || out.CommandID != "" || out.Credential != nil {
+	if out, err := s.Update(nil, passkey.UpdateRequest{}); err == nil || out.CommandID != "" || out.Credential != nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
 		t.Fatal("nil context enabled mutation")
 	}
 	key, err := session.NewDigestKey(3, []byte(strings.Repeat("k", 32)))
