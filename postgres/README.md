@@ -3,6 +3,44 @@
 Experimental, incomplete and unreleased. The selected existing-account flow
 does not substitute for a complete passkey authentication platform.
 
+## Staged passkey portability
+
+`NewPasskeyPrivacyExportContributor(PasskeyPrivacyExportConfig{MaximumDuration:
+time.Second})` selects the canonical `passkey` contributor with contract
+`passkey/privacy-cut-v1`. Register that exact instance in the original privacy
+request coordinator and select `staged-subject-fragment-v1`; neither constructing
+it nor a positive lifecycle position enables export admission or downloads.
+
+Install the identity owner's lifecycle-position history and enable
+`CoordinatorConfig.TrackLifecyclePositions` on **every native writer** before
+qualifying a cohort: password-proof/current-session enrollment, passkey-first
+signup, identified and usernameless/conditional signin, the selected MFA-primary
+signin branch, both label-management profiles and both removal profiles. This
+must cover every RP retaining the subject's mappings, not merely the current
+signin RP. Assertion completion updates `last_used_at` in the same Work as its
+verified subject lifecycle event, including usernameless and MFA-primary signin;
+signup uses the kernel's same-Work created-user attribution. Selecting this
+reader does not qualify previously untracked history, direct SQL writers or
+another mutation path outside that tracked cohort.
+
+The original registered Work must hold the selected tenant/subject lock and
+prove the same positive lifecycle position during cut and capture. The existing
+`UNIQUE(tenant_id,user_id,reference_id)` with `identity.directory_id`'s `C`
+collation bounds one bytewise-ordered complete-subject read to 255 retained
+mappings plus one overflow sentinel. More mappings fail the request rather
+than silently dropping data. There is no RP, algorithm, active-state or expiry
+filter: retained revoked and compromised mappings are included.
+
+Only canonical V1 device fields are staged: safe `reference_id` as `id`,
+`kind: "passkey"`, `created_at`, optional `name` and optional `last_used_at`.
+Native timestamps are extracted as exact numeric UTC microseconds and rendered
+with their microseconds intact, independently of session timezone or DateStyle.
+WebAuthn credential IDs, opaque handles, protocol counters, raw keys, transport
+and backup/security metadata are never selected. Exact empty storage is
+`not-applicable`; unreadable, malformed, oversized or unproved data fails.
+This bounded native contributor does not establish full M37/erasure completion,
+browser interoperability, release qualification or application adoption.
+
 ## Explicit passkey-primary and TOTP challenge
 
 `NewSigninService` still denies enrolled factors. Select

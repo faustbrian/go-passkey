@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add the native `passkey` staged privacy contributor for complete retained
+  subject metadata across every RP and mapping state. Export only safe reference
+  IDs, passkey kind, creation time, optional label and last-use time; reject
+  overflow instead of truncating. Require original registered tracking-enabled
+  Work and a fully tracked native writer cohort; previously untracked history
+  and direct SQL writers are not qualified by selecting the contributor.
+
 - Ignore the deferred coordinator abort result explicitly, use a tagged
   stage switch and list every commit outcome in recovery for the Golib lint
   floor. Behavior is unchanged.
