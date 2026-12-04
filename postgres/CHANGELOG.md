@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Retain the current native MFA passkey mapping for the original investigator
+  during exact protected Audit Export Work. No authentication or session
+  authority is issued by the mapping check.
+
 - Add the native `passkey` staged privacy contributor for complete retained
   subject metadata across every RP and mapping state. Export only safe reference
   IDs, passkey kind, creation time, optional label and last-use time; reject

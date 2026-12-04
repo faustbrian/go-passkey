@@ -214,7 +214,7 @@ func (a *SessionAuthority) ObserveMFAPasskeySession(ctx context.Context, namespa
 
 // RequireMFAPasskeySession locks only the original active native mapping in
 // exact registered TOTP-completion, label-update, additional-key enrollment or
-// self-session-revoke-one Work. The native
+// self-session-revoke-one Work, or audit-only Export Work. The native
 // caller must already fence its current directory/credential/policy and actual
 // factor authority: factor locks MUST precede these RP/handle/credential locks,
 // matching signin and enrollment. This mapping-only port cannot supply factor
@@ -233,11 +233,30 @@ func (a *SessionAuthority) RequireMFAPasskeySession(ctx context.Context, w kerne
 		return err
 	}
 	b, f, life, err := w.FeatureScope(owner)
-	if err != nil || b.ValidateFor(f.Operation) != nil || b.TenantID != s.TenantID {
+	if err != nil {
+		return identity.ForbiddenError{}
+	}
+	if err := requireMFAPasskeySessionScope(b, f, life, owner, record, s); err != nil {
+		return err
+	}
+	bounded, stop := context.WithTimeout(ctx, a.config().MaximumDuration)
+	defer stop()
+	return requireMappingAuthority(bounded, w.Query, a.config(), s, version, true)
+}
+
+func requireMFAPasskeySessionScope(b identity.CommandBinding, f kernel.FeatureRegistration, life kernel.LifecyclePlan, owner kernel.FeatureExecutionContributor, record session.Session, s session.SessionSpec) error {
+	if b.ValidateFor(f.Operation) != nil || b.TenantID != s.TenantID {
 		return identity.ForbiddenError{}
 	}
 	completion := identity.FeatureOperation{Owner: "identity/mfa", OperationID: "identity.mfa.totp-verify", SchemaID: "mfa-totp-verify", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordOmitted, SubjectRequirement: identity.FeatureSubjectAnonymousFlow}
 	switch {
+	case f == kernel.AuditExportRegistration():
+		if b.UserID != s.UserID || b.AnonymousFlowID != "" || b.ActorKind != authorization.SubjectUser || b.ActorID != identity.ActorID(s.UserID) {
+			return identity.ForbiddenError{}
+		}
+		if !identity.InvestigationID(b.RecordID).Valid() || b.CorrelationID != string(b.CommandID) || life != (kernel.LifecyclePlan{}) {
+			return identity.ForbiddenError{}
+		}
 	case f.Operation == completion && f.Contributor == (kernel.ContributorDescriptor{Owner: "identity/mfa/postgres", ContractID: "identity.mfa", Version: 1}):
 		m, _ := record.MFAAuthentication().Bindings()
 		if _, ok := owner.(kernel.MFACompletionContributor); !ok || b.UserID != "" || b.AnonymousFlowID == "" || b.CommandID != m.CommandID || life != (kernel.LifecyclePlan{EventType: "session.created.v1"}) || s.Version != 1 || s.FamilyVersion != 1 || !s.LastActivityAt.Equal(s.IssuedAt) {
@@ -274,9 +293,7 @@ func (a *SessionAuthority) RequireMFAPasskeySession(ctx context.Context, w kerne
 	default:
 		return identity.ForbiddenError{}
 	}
-	bounded, stop := context.WithTimeout(ctx, a.config().MaximumDuration)
-	defer stop()
-	return requireMappingAuthority(bounded, w.Query, a.config(), s, version, true)
+	return nil
 }
 
 type authorityRows interface {
