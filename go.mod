@@ -4,11 +4,12 @@ go 1.27.0
 
 require (
 	github.com/faustbrian/go-authentication/v2 v2.0.2-0.20261015052822-d9f5132c7f68
+	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-capability/v2 v2.0.2-0.20261015044219-caab644d2fec
-	github.com/faustbrian/go-identity v0.0.0-20261021021214-46ae60703809
-	github.com/faustbrian/go-identity/password v0.0.0-20261023192729-324d7aeea43e
-	github.com/faustbrian/go-identity/session v0.0.0-20261023150127-219499bdccd5
+	github.com/faustbrian/go-identity v0.0.0-20261204223147-3e23f60d3308
+	github.com/faustbrian/go-identity/password v0.0.0-20261130092459-aa8fd86bee9a
+	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-webauthn v0.0.0-20261020074004-ed89b240ab20
 )
 

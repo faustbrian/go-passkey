@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 	"github.com/faustbrian/go-identity/session"
@@ -28,7 +29,7 @@ func TestTransportRecordsRetainRedactionAndSerializationContracts(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	registration := RegistrationRequest{Primary: password.ActionPrimaryRequest{TenantID: "private-tenant", CommandID: "private-command", RecordID: "private-record", Session: auth.NewBearerCredential("synthetic-session-bearer"), Proof: auth.ReauthenticationProof{SessionID: "private-session", Action: "private-action"}, CSRFToken: csrf}, Origin: "https://private.example", Network: "private-network", Device: "private-device"}
+	registration := RegistrationRequest{Primary: password.ActionPrimaryRequest{TenantID: "private-tenant", CommandID: "private-command", RecordID: "private-record", Session: auth.NewBearerCredential("synthetic-session-bearer"), Proof: authproof.ReauthenticationProof{SessionID: "private-session", Action: "private-action"}, CSRFToken: csrf}, Origin: "https://private.example", Network: "private-network", Device: "private-device"}
 	signin := SigninRequest{CommandID: "private-command", FlowID: "private-flow", Cookie: cookie, Identifier: "private@example.test", Origin: registration.Origin, Network: registration.Network, Device: registration.Device, CorrelationID: "private-correlation"}
 	discoverable := DiscoverableSigninRequest{CommandID: signin.CommandID, FlowID: signin.FlowID, Cookie: cookie, Origin: signin.Origin, Network: signin.Network, Device: signin.Device, CorrelationID: signin.CorrelationID}
 	values := []struct {

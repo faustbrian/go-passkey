@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Require go-authentication v3 and the go-identity, password and session
+  versions the postgres module already uses, so the root module resolves
+  `ActionPrimaryRequest.Proof` as the v3 `ReauthenticationProof` with or
+  without the committed workspace. Code that builds a request proof with v2
+  types must switch to v3.
+
 - Add separate native RP/credential mapping observations and protected fences
   for completed passkey/TOTP sessions. The same trusted session authority can
   serve explicit MFA completion, reads and revocation without treating enrolled

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 )
@@ -15,7 +16,7 @@ import (
 // Populated carriers test serialization policy only, not authentication. Native
 // PostgreSQL tests must obtain genuine signed action/session custody separately.
 func TestUpdateRecordsKeepNativeCustodyOutOfImplicitSerialization(t *testing.T) {
-	r := UpdateRequest{Primary: password.ActionPrimaryRequest{Session: auth.NewBearerCredential("synthetic-management-bearer"), Proof: auth.ReauthenticationProof{Proof: auth.Proof{ID: "synthetic-proof"}}}, ReferenceID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 7, Name: "Sensitive label", IdempotencyKey: managementTestKey(t)}
+	r := UpdateRequest{Primary: password.ActionPrimaryRequest{Session: auth.NewBearerCredential("synthetic-management-bearer"), Proof: authproof.ReauthenticationProof{Proof: authproof.Proof{ID: "synthetic-proof"}}}, ReferenceID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 7, Name: "Sensitive label", IdempotencyKey: managementTestKey(t)}
 	out := UpdateResult{CommandID: "AAAAAAAAAAAAAAAAAAAAAg", Outcome: identity.CommitOutcomeCommitted, Credential: &CredentialMetadata{ReferenceID: string(r.ReferenceID), Version: 8, Label: r.Name}}
 	for _, value := range []interface {
 		MarshalJSON() ([]byte, error)
