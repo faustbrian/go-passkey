@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Advance the anonymization target's passkey authority across all existing
+  RP namespaces without deleting credentials. Install the separate concurrent
+  subject-prefix index before enabling this participant.
 - Retain the current native MFA passkey mapping for the original investigator
   during exact protected Audit Export Work. No authentication or session
   authority is issued by the mapping check.
