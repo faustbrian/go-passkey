@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	auth "github.com/faustbrian/go-authentication/v2"
+	authproof "github.com/faustbrian/go-authentication/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/password"
 )
@@ -15,7 +16,7 @@ import (
 // These populated carriers exercise export policy only. Native integration
 // obtains genuine signed deletion proof and current password-session custody.
 func TestDeleteRecordsKeepOriginalCustodyOutOfImplicitSerialization(t *testing.T) {
-	r := DeleteRequest{Primary: password.ActionPrimaryRequest{Session: auth.NewBearerCredential("synthetic-deletion-bearer"), Proof: auth.ReauthenticationProof{Proof: auth.Proof{ID: "synthetic-deletion-proof"}}}, ReferenceID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 7, IdempotencyKey: managementTestKey(t), Network: "synthetic-deletion-network"}
+	r := DeleteRequest{Primary: password.ActionPrimaryRequest{Session: auth.NewBearerCredential("synthetic-deletion-bearer"), Proof: authproof.ReauthenticationProof{Proof: authproof.Proof{ID: "synthetic-deletion-proof"}}}, ReferenceID: "AAAAAAAAAAAAAAAAAAAAAQ", ExpectedVersion: 7, IdempotencyKey: managementTestKey(t), Network: "synthetic-deletion-network"}
 	out := DeleteResult{CommandID: "AAAAAAAAAAAAAAAAAAAAAg", Outcome: identity.CommitOutcomeCommitted}
 	for _, value := range []interface {
 		MarshalJSON() ([]byte, error)
