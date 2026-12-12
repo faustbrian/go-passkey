@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Verify an originally issued passkey session against the published native
+  session-rotation adapter. Cover original authority, atomic rollback and
+  committed recovery without changing passkey or session defaults.
+
 - Advance the anonymization target's passkey authority across all existing
   RP namespaces without deleting credentials. Install the separate concurrent
   subject-prefix index before enabling this participant.
