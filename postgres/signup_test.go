@@ -63,7 +63,7 @@ func TestSignupMigrationAllocationAndCancellation(t *testing.T) {
 			t.Fatal("selected signup history lost allocation", err)
 		}
 	}
-	if _, err := (SignupMigrationSource{Version: 2}).Load(nil); err == nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	if _, err := (SignupMigrationSource{Version: 2}).Load(nilContext); err == nil {
 		t.Fatal("nil signup migration context accepted")
 	}
 	ctx, stop := context.WithCancel(t.Context())

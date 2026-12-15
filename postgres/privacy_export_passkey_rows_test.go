@@ -34,10 +34,10 @@ func TestPrivacyPasskeyExportRequiresOriginalNativeWork(t *testing.T) {
 			t.Fatal("passkey contributor staged output outside the original Work")
 		}
 	}
-	if position, err := owner.CapturePrivacyExportCut(nil, kernel.PrivacyExportCutWork{}); err == nil || position != 0 {
+	if position, err := owner.CapturePrivacyExportCut(nilContext, kernel.PrivacyExportCutWork{}); err == nil || position != 0 {
 		t.Fatal("nil capture context was accepted")
 	}
-	if fragment, err := owner.CapturePrivacyExportFragment(nil, kernel.PrivacyExportFragmentWork{}); err == nil || fragment != (kernel.PrivacyExportFragmentCapture{}) {
+	if fragment, err := owner.CapturePrivacyExportFragment(nilContext, kernel.PrivacyExportFragmentWork{}); err == nil || fragment != (kernel.PrivacyExportFragmentCapture{}) {
 		t.Fatal("nil fragment context was accepted")
 	}
 }

@@ -25,7 +25,7 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
-      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@09b43f49385650c44dd4151a12b0877ca6b48a88 # v2.5.1
+      - uses: faustbrian/go-library-tools/.github/actions/setup-golib@f75c4c1ae14319e53064ccd6af074608772addeb # v2.8.0
         with:
           source_bootstrap: 'false'
       - name: Verify planning structure and every-change secrets
@@ -88,7 +88,7 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          for path in "${RUNNER_TEMP}/golib-v2.5.1" "${RUNNER_TEMP}/golib-bin"; do
+          for path in "${RUNNER_TEMP}/golib-v2.8.0" "${RUNNER_TEMP}/golib-bin"; do
             if [[ -d "${path}" ]]; then
               chmod -R u+w "${path}"
               find "${path}" -depth -delete

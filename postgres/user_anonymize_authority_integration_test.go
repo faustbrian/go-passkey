@@ -38,7 +38,7 @@ func TestUserAnonymizePasskeyNativeSQLAndPlans(t *testing.T) {
 		t.Fatal("install unchanged native handle and credential schema", err)
 	}
 	var ready bool
-	if err := db.QueryRow(ctx, userAnonymizePasskeySubjectIndexSQL).Scan(&ready); err != nil || ready {
+	if err := db.QueryRow(ctx, userAnonymizeHandleSubjectIndexSQL).Scan(&ready); err != nil || ready {
 		t.Fatal("mapping primary key incorrectly qualified the all-RP subject read", ready, err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO identity.users(tenant_id,user_id,status,version)
@@ -81,7 +81,7 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 	if _, err := db.Exec(ctx, suffix[0].UpSQL()); err != nil {
 		t.Fatal("build separately supplied concurrent subject index", err)
 	}
-	if err := db.QueryRow(ctx, userAnonymizePasskeySubjectIndexSQL).Scan(&ready); err != nil || !ready {
+	if err := db.QueryRow(ctx, userAnonymizeHandleSubjectIndexSQL).Scan(&ready); err != nil || !ready {
 		t.Fatal("installed native subject index did not qualify activation", ready, err)
 	}
 	var total, dense, boundary, sparse, foreign int
@@ -133,7 +133,7 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 					}
 					bindings := []any{test.tenant, test.user, int32(userAnonymizePasskeyMaxHandles + 1)}
 					started := time.Now()
-					rows, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizePasskeySelectSQL, bindings...)
+					rows, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizeHandleSelectSQL, bindings...)
 					if err != nil {
 						t.Fatal("execute exact ordered Work handle read", err)
 					}
@@ -150,10 +150,10 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 					if (test.want > userAnonymizePasskeyMaxHandles) != (validation != nil) {
 						t.Fatal("overflow was truncated or a complete native partition failed", validation)
 					}
-					readPlan := userAnonymizePasskeyExplain(t, ctx, tx, userAnonymizePasskeySelectSQL, test.want, bindings...)
+					readPlan := userAnonymizePasskeyExplain(t, ctx, tx, userAnonymizeHandleSelectSQL, test.want, bindings...)
 					if validation != nil || test.want == 0 {
 						if sample != 0 {
-							t.Logf("warm_sample=%d select_sql=%s typed_bindings=[%T %T %T] returned=%d read_client=%s read_plan=%s; update_not_applicable=true", sample, userAnonymizePasskeySelectSQL, bindings[0], bindings[1], bindings[2], len(selected), readDuration, readPlan)
+							t.Logf("warm_sample=%d select_sql=%s typed_bindings=[%T %T %T] returned=%d read_client=%s read_plan=%s; update_not_applicable=true", sample, userAnonymizeHandleSelectSQL, bindings[0], bindings[1], bindings[2], len(selected), readDuration, readPlan)
 						}
 						return
 					}
@@ -163,7 +163,7 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 					}
 					updateBindings := []any{test.tenant, test.user, string(encoded)}
 					started = time.Now()
-					updated, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizePasskeyUpdateSQL, updateBindings...)
+					updated, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizeHandleUpdateSQL, updateBindings...)
 					if err != nil {
 						t.Fatal("execute exact selected-RP subject UPDATE", err)
 					}
@@ -177,7 +177,7 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 					if err := tx.QueryRow(ctx, `SELECT jsonb_agg(to_jsonb(c) ORDER BY reference_id)::text FROM identity_passkey.credentials c`).Scan(&unchanged); err != nil || unchanged != retainedCredentials {
 						t.Fatal("authority-only update changed retained credential records", err)
 					}
-					currentRows, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizePasskeySelectSQL, bindings...)
+					currentRows, err := userAnonymizePasskeyPlanQuery(ctx, tx, userAnonymizeHandleSelectSQL, bindings...)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -195,9 +195,9 @@ ANALYZE identity_passkey.user_handles`); err != nil {
 							t.Fatal("native numeric authority lost an exact increment", err)
 						}
 					}
-					updatePlan := userAnonymizePasskeyExplain(t, ctx, tx, userAnonymizePasskeyUpdateSQL, test.want, updateBindings...)
+					updatePlan := userAnonymizePasskeyExplain(t, ctx, tx, userAnonymizeHandleUpdateSQL, test.want, updateBindings...)
 					if sample != 0 {
-						t.Logf("warm_sample=%d select_sql=%s read_types=[%T %T %T] returned=%d read_client=%s read_plan=%s; update_sql=%s update_types=[%T %T %T] updated=%d update_client=%s update_plan=%s", sample, userAnonymizePasskeySelectSQL, bindings[0], bindings[1], bindings[2], len(selected), readDuration, readPlan, userAnonymizePasskeyUpdateSQL, updateBindings[0], updateBindings[1], updateBindings[2], test.want, updateDuration, updatePlan)
+						t.Logf("warm_sample=%d select_sql=%s read_types=[%T %T %T] returned=%d read_client=%s read_plan=%s; update_sql=%s update_types=[%T %T %T] updated=%d update_client=%s update_plan=%s", sample, userAnonymizeHandleSelectSQL, bindings[0], bindings[1], bindings[2], len(selected), readDuration, readPlan, userAnonymizeHandleUpdateSQL, updateBindings[0], updateBindings[1], updateBindings[2], test.want, updateDuration, updatePlan)
 					}
 				}()
 			}

@@ -73,7 +73,8 @@ func TestOpaqueUserHandleGenerationRequiresLiveContext(t *testing.T) {
 	if _, err := policy.Generate(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal("canceled generation ignored caller", err)
 	}
-	if _, err := policy.Generate(nil); !errors.Is(err, ErrInvalidInput) { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	var nilContext context.Context
+	if _, err := policy.Generate(nilContext); !errors.Is(err, ErrInvalidInput) {
 		t.Fatal("nil context generated a handle", err)
 	}
 }
