@@ -14,7 +14,7 @@ func TestUserAnonymizePasskeyRejectsMissingRegisteredWork(t *testing.T) {
 	if err := AdvanceUserAnonymizePasskey(context.Background(), kernel.UserAnonymizeAuthorityWork{}); err == nil {
 		t.Fatal("zero Work granted passkey authority")
 	}
-	if err := AdvanceUserAnonymizePasskey(nil, kernel.UserAnonymizeAuthorityWork{}); err == nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	if err := AdvanceUserAnonymizePasskey(nilContext, kernel.UserAnonymizeAuthorityWork{}); err == nil {
 		t.Fatal("nil context granted passkey authority")
 	}
 }

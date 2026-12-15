@@ -37,7 +37,7 @@ func AdvanceUserAnonymizePasskey(ctx context.Context, w kernel.UserAnonymizeAuth
 	if err := requireUserAnonymizePasskeySubjectIndex(ctx, w); err != nil {
 		return err
 	}
-	rows, err := w.Query(ctx, userAnonymizePasskeySelectSQL, string(spec.Binding.TenantID), string(spec.Binding.UserID), int32(userAnonymizePasskeyMaxHandles+1))
+	rows, err := w.Query(ctx, userAnonymizeHandleSelectSQL, string(spec.Binding.TenantID), string(spec.Binding.UserID), int32(userAnonymizePasskeyMaxHandles+1))
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func AdvanceUserAnonymizePasskey(ctx context.Context, w kernel.UserAnonymizeAuth
 	if err != nil {
 		return identity.UnavailableError{}
 	}
-	count, err := w.Exec(ctx, userAnonymizePasskeyUpdateSQL, string(spec.Binding.TenantID), string(spec.Binding.UserID), string(encoded))
+	count, err := w.Exec(ctx, userAnonymizeHandleUpdateSQL, string(spec.Binding.TenantID), string(spec.Binding.UserID), string(encoded))
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func userAnonymizePasskeyNamespaces(selected []userAnonymizePasskeyAuthority) ([
 }
 
 func requireUserAnonymizePasskeySubjectIndex(ctx context.Context, w kernel.UserAnonymizeAuthorityWork) error {
-	rows, err := w.Query(ctx, userAnonymizePasskeySubjectIndexSQL)
+	rows, err := w.Query(ctx, userAnonymizeHandleSubjectIndexSQL)
 	if err != nil {
 		return err
 	}
@@ -144,7 +144,7 @@ func requireUserAnonymizePasskeySubjectIndex(ctx context.Context, w kernel.UserA
 // Its RP-leading primary key cannot bound an all-RP subject read. Require the
 // independently installed subject-leading index to be valid and ready before
 // touching the partition; an interrupted concurrent build is not activation.
-const userAnonymizePasskeySubjectIndexSQL = `SELECT EXISTS (
+const userAnonymizeHandleSubjectIndexSQL = `SELECT EXISTS (
  SELECT 1 FROM pg_catalog.pg_index i
  JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid
  JOIN pg_catalog.pg_am a ON a.oid=c.relam
@@ -160,11 +160,11 @@ const userAnonymizePasskeySubjectIndexSQL = `SELECT EXISTS (
  AND i.indcollation[2]='pg_catalog."C"'::pg_catalog.regcollation
 )`
 
-const userAnonymizePasskeySelectSQL = `SELECT rp_namespace,authority_version::text
+const userAnonymizeHandleSelectSQL = `SELECT rp_namespace,authority_version::text
  FROM identity_passkey.user_handles WHERE tenant_id=$1 AND user_id=$2
  ORDER BY rp_namespace LIMIT $3::integer FOR UPDATE`
 
-const userAnonymizePasskeyUpdateSQL = `UPDATE identity_passkey.user_handles
+const userAnonymizeHandleUpdateSQL = `UPDATE identity_passkey.user_handles
  SET authority_version=authority_version+1
  WHERE tenant_id=$1 AND user_id=$2
  AND rp_namespace IN (SELECT value COLLATE "C" FROM pg_catalog.jsonb_array_elements_text($3::jsonb))`

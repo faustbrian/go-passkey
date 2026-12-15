@@ -34,11 +34,11 @@ func (s UserAnonymizeAuthorityMigrationSource) Load(ctx context.Context) ([]migr
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	step, err := migrations.NewMigration(s.Version, "identity_passkey_subject_authority", migrations.TransactionModeNone, userAnonymizePasskeySubjectIndexMigrationSQL, "")
+	step, err := migrations.NewMigration(s.Version, "identity_passkey_subject_authority", migrations.TransactionModeNone, userAnonymizeHandleSubjectIndexMigrationSQL, "")
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
 	return []migrations.Migration{step}, nil
 }
 
-const userAnonymizePasskeySubjectIndexMigrationSQL = `CREATE INDEX CONCURRENTLY user_handles_subject_authority ON identity_passkey.user_handles(tenant_id,user_id,rp_namespace);`
+const userAnonymizeHandleSubjectIndexMigrationSQL = `CREATE INDEX CONCURRENTLY user_handles_subject_authority ON identity_passkey.user_handles(tenant_id,user_id,rp_namespace);`

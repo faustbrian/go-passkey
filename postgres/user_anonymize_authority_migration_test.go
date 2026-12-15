@@ -19,7 +19,7 @@ func TestUserAnonymizePasskeyMigrationRequiresAllocatedVersionAndContext(t *test
 	}
 	source := UserAnonymizeAuthorityMigrationSource{Version: 4}
 	var invalid identity.InvalidInputError
-	if history, err := source.Load(nil); history != nil || !errors.As(err, &invalid) { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	if history, err := source.Load(nilContext); history != nil || !errors.As(err, &invalid) {
 		t.Fatal("nil context returned history", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -31,7 +31,7 @@ func TestUserAnonymizePasskeyMigrationRequiresAllocatedVersionAndContext(t *test
 	if err != nil || len(history) != 1 || history[0].Version() != 4 || history[0].TransactionMode() != migrations.TransactionModeNone || history[0].DownSQL() != "" {
 		t.Fatal("concurrent suffix lost its allocated forward-only identity", err)
 	}
-	if history[0].UpSQL() != userAnonymizePasskeySubjectIndexMigrationSQL {
+	if history[0].UpSQL() != userAnonymizeHandleSubjectIndexMigrationSQL {
 		t.Fatal("suffix does not install the actual native subject index")
 	}
 	history[0] = migrations.Migration{}

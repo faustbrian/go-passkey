@@ -8,6 +8,10 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
+// nilContext is a typed nil context for tests that pass nil as the
+// rejected input; a nil literal would trip staticcheck SA1012.
+var nilContext context.Context
+
 func TestMappingHistoryIsForwardOnlyAndContextBound(t *testing.T) {
 	history, err := (MigrationSource{}).Load(context.Background())
 	if err != nil || len(history) != 1 || history[0].Version() != 1 || history[0].UpSQL() != mappingSchemaSQL || history[0].DownSQL() != "" {
@@ -18,7 +22,7 @@ func TestMappingHistoryIsForwardOnlyAndContextBound(t *testing.T) {
 	if history, err := (MigrationSource{}).Load(ctx); !errors.Is(err, context.Canceled) || history != nil {
 		t.Fatal("canceled history returned partial work", err)
 	}
-	if history, err := (MigrationSource{}).Load(nil); err == nil || history != nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	if history, err := (MigrationSource{}).Load(nilContext); err == nil || history != nil {
 		t.Fatal("nil context accepted")
 	}
 }
@@ -39,7 +43,7 @@ func TestMetadataHistoryRequiresExplicitFreeAllocationAndContext(t *testing.T) {
 	if history, err := source.Load(ctx); !errors.Is(err, context.Canceled) || history != nil {
 		t.Fatal("canceled metadata suffix returned partial history", err)
 	}
-	if history, err := source.Load(nil); err == nil || history != nil { //nolint:staticcheck // SA1012: nil is the rejected input under test.
+	if history, err := source.Load(nilContext); err == nil || history != nil {
 		t.Fatal("nil metadata context accepted")
 	}
 }
