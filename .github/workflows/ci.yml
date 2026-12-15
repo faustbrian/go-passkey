@@ -78,6 +78,12 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
+          # Run the root module's declared gates, then type-check it in module
+          # mode and with the committed workspace, whose postgres module can
+          # select different dependency versions.
+          golib check --local --module .
+          go vet ./...
+          GOWORK="${GITHUB_WORKSPACE}/go.work" go vet ./...
       - name: Remove public tooling installation
         if: always()
         run: |

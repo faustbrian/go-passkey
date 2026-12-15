@@ -129,7 +129,7 @@
         "mutation": false,
         "race": false,
         "security": false,
-        "tests": false
+        "tests": true
       }
     },
     {
