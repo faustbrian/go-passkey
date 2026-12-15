@@ -151,6 +151,9 @@ func (p *signinInvocation) validateMFACommand(c identity.Command, plan kernel.Co
 	if p == nil || p.mfa == nil || plan.Feature == nil || plan.Feature.Contributor != p.Descriptor() || plan.Feature.Operation != signinOperation(true) || plan.SubjectType != "authentication_attempt" || plan.MFAContinuation == nil || plan.Lifecycle == nil || *plan.Lifecycle != (kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}) || plan.Capability != nil || plan.MFACompletion != nil {
 		return identity.ForbiddenError{}
 	}
+	if err := p.validateSigninCaptcha(c, plan.CaptchaEvidence); err != nil {
+		return err
+	}
 	if err := p.ValidatePasskeyMFAChallenge(c, *plan.MFAContinuation); err != nil {
 		return err
 	}
@@ -192,7 +195,7 @@ func (p *signinInvocation) mfaPlan(generated bool) (kernel.CommandPlan, error) {
 	if !generated {
 		contributors = contributors[:len(contributors)-1]
 	}
-	plan := kernel.CommandPlan{Contributors: contributors, SubjectType: "authentication_attempt", Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation}, Lifecycle: &kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}, MFAContinuation: &scope, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}}
+	plan := kernel.CommandPlan{Contributors: contributors, SubjectType: "authentication_attempt", Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation}, Lifecycle: &kernel.LifecyclePlan{EventType: "mfa.challenge.created.v1", AfterVersion: 1}, MFAContinuation: &scope, CaptchaEvidence: p.signinCaptchaPlan(), Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}}
 	if generated {
 		metadata, err := p.mfa.prepared.Plan()
 		if err != nil {

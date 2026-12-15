@@ -5,17 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/faustbrian/go-authorization/v3"
 	policy "github.com/faustbrian/go-authorization/v3/postgres"
-	"github.com/faustbrian/go-capability/v2"
 	identity "github.com/faustbrian/go-identity"
 	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	kernel "github.com/faustbrian/go-identity/postgres"
-	"github.com/faustbrian/go-identity/session"
 	passkey "github.com/faustbrian/go-passkey"
 	webauthn "github.com/faustbrian/go-webauthn"
 )
@@ -61,46 +58,7 @@ func (s *SigninService) DiscoverableAuthenticationOptions(ctx context.Context, r
 // No provisional, historical or ambiguous result reveals authentication. Use
 // RecoverSignin for metadata-only reconciliation; it never reissues secrets.
 func (s *SigninService) DiscoverableSignin(ctx context.Context, r DiscoverableSigninCompletion) (SigninResult, error) {
-	if ctx == nil || s == nil || s.config == nil || len(r.CeremonyID) != 22 || len(r.Response) == 0 || len(r.Response) > 262144 {
-		return SigninResult{}, identity.InvalidInputError{Field: "passkey_signin"}
-	}
-	ctx, stop := context.WithTimeout(ctx, s.config().Protocol.MaximumDuration)
-	defer stop()
-	p, err := s.prepareProfile(ctx, discoverableSigninRequest(r.DiscoverableSigninRequest), true, true)
-	if err != nil {
-		if ctx.Err() != nil {
-			return SigninResult{}, ctx.Err()
-		}
-		return SigninResult{}, identity.ForbiddenError{}
-	}
-	p.ceremonyID = r.CeremonyID
-	if err := p.readContext(ctx); err != nil {
-		return SigninResult{}, err
-	}
-	protocol, err := webauthn.NewDiscoverable(s.config().Protocol, webauthn.Dependencies{Store: p})
-	if err != nil {
-		return SigninResult{}, err
-	}
-	verified, err := protocol.VerifyDiscoverableAssertion(ctx, webauthn.VerifyDiscoverableAssertionRequest{Context: p.ceremonyContext(), CeremonyID: r.CeremonyID, Origin: r.Origin, Response: bytes.Clone(r.Response), ExpectedVersion: 1})
-	if err != nil {
-		if p.finalization == nil {
-			if ctx.Err() != nil {
-				return SigninResult{}, ctx.Err()
-			}
-			return SigninResult{}, identity.ForbiddenError{}
-		}
-		out := p.output
-		out.Session.Token, out.Session.Session, out.Session.Cookie = session.Token{}, session.Session{}, http.Cookie{}
-		out.CSRF = session.CSRFToken{}
-		if out.Challenge != nil {
-			child := *out.Challenge
-			child.Proof = capability.Proof{}
-			out.Challenge = &child
-		}
-		return out, err
-	}
-	p.output.CounterRisk = verified.CounterRisk()
-	return p.output, nil
+	return s.completeSignin(ctx, SigninCompletion{SigninRequest: discoverableSigninRequest(r.DiscoverableSigninRequest), CeremonyID: r.CeremonyID, Response: r.Response}, true, nil)
 }
 
 func (p *signinInvocation) user() identity.User {
@@ -202,7 +160,7 @@ func (p *signinInvocation) discoverableContextWire(target bool) ([]byte, error) 
 		if err != nil {
 			return nil, err
 		}
-		return p.service.signinMFAContext(wire)
+		return p.service.signinContext(wire)
 	}
 	wire, err := json.Marshal(struct {
 		Original                                                                                     any
@@ -212,5 +170,5 @@ func (p *signinInvocation) discoverableContextWire(target bool) ([]byte, error) 
 	if err != nil {
 		return nil, err
 	}
-	return p.service.signinMFAContext(wire)
+	return p.service.signinContext(wire)
 }

@@ -243,6 +243,9 @@ func (p *signinInvocation) RestoreFeaturePreparation(ctx context.Context, c iden
 		return deny()
 	}
 	f, _ := c.Feature()
+	if err := p.validateSigninCaptcha(c, p.signinCaptchaPlan()); err != nil {
+		return deny()
+	}
 	stored, err := p.service.readMFAOutput(ctx, f.Binding, generation, wire)
 	if err != nil {
 		return deny()
@@ -269,6 +272,10 @@ func (p *signinInvocation) RestoreFeaturePreparation(ctx context.Context, c iden
 		return deny()
 	}
 	f.Fields = append(f.Fields, identity.FeatureField{Name: "mfa.challenge-id", Value: identity.FeatureValue{Kind: identity.FeatureText, Text: string(scope.ID)}})
+	f, err = p.extendSigninCaptcha(f)
+	if err != nil {
+		return deny()
+	}
 	command, err := identity.NewFeaturePreAuthCommand(f, p.mfa.browser)
 	if err != nil {
 		return deny()

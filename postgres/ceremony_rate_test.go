@@ -101,6 +101,70 @@ func TestIdentifiedRateContextRejectsChangedSelectionAndMalformedCustody(t *test
 	}
 }
 
+func TestIdentifiedRateContextRetainsExactSelectedCaptchaProfiles(t *testing.T) {
+	for _, mfa := range []bool{false, true} {
+		t.Run(map[bool]string{false: "captcha", true: "captcha-and-mfa"}[mfa], func(t *testing.T) {
+			service, want, unselected := identifiedRateContextFixture(t, mfa)
+			service.captcha = &signinCaptchaComposition{config: SigninCaptchaConfig{ConfigurationID: "selected-captcha-v1"}}
+			plain, err := json.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The exact contextWire encoder used by native options is the input
+			// witness. No database or caller-assembled protocol proof is needed
+			// to reproduce this canonical projection boundary.
+			wire, err := service.signinContext(plain)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := service.decodeIdentifiedRateContext(wire)
+			if err != nil || got != want {
+				t.Fatal("selected native options lost original identified rate context", err)
+			}
+			modes := []string{"captcha-disabled", "captcha-configuration", "mfa-selection"}
+			if mfa {
+				modes = append(modes, "mfa-issuer")
+			}
+			for _, mode := range modes {
+				t.Run(mode, func(t *testing.T) {
+					changed := *service
+					switch mode {
+					case "captcha-disabled":
+						changed.captcha = nil
+					case "captcha-configuration":
+						changed.captcha = &signinCaptchaComposition{config: SigninCaptchaConfig{ConfigurationID: "other-captcha-v1"}}
+					case "mfa-selection":
+						if mfa {
+							changed.mfa = nil
+						} else {
+							changed.mfa = &signinMFAComposition{issuerURL: "https://issuer.example", envelopeKey: "primary", lifetime: time.Minute, attempts: 5}
+						}
+					case "mfa-issuer":
+						composition := *service.mfa
+						composition.issuerURL = "https://other.example"
+						changed.mfa = &composition
+					}
+					if got, err := changed.decodeIdentifiedRateContext(wire); err == nil || got != (identifiedSigninContext{}) {
+						t.Fatal("foreign selected profile disclosed original rate context")
+					}
+				})
+			}
+			for _, candidate := range [][]byte{
+				unselected,
+				append(bytes.Clone(wire), ' '),
+				bytes.Replace(wire, []byte(`"Original":`), []byte(`"Original" :`), 1),
+				bytes.Replace(wire, []byte(`"Captcha":[`), []byte(`"Unknown":0,"Captcha":[`), 1),
+				bytes.Replace(wire, []byte(`"Captcha":[`), []byte(`"Captcha":[],"Captcha":[`), 1),
+				bytes.Replace(wire, []byte(`"Captcha":[`), []byte(`"Captcha":[0,`), 1),
+			} {
+				if got, err := service.decodeIdentifiedRateContext(candidate); err == nil || got != (identifiedSigninContext{}) {
+					t.Fatal("unselected or noncanonical CAPTCHA custody disclosed original rate context")
+				}
+			}
+		})
+	}
+}
+
 func FuzzIdentifiedRateContext(f *testing.F) {
 	for _, selected := range []bool{false, true} {
 		_, _, wire := identifiedRateContextFixture(f, selected)

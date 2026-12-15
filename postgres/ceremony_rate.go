@@ -229,6 +229,13 @@ func (s *SigninService) decodeIdentifiedRateContext(wire []byte) (identifiedSign
 		}
 		input = selected.Original
 	}
+	if s.captcha != nil {
+		var selected struct{ Original json.RawMessage }
+		if json.Unmarshal(input, &selected) != nil {
+			return invalid()
+		}
+		input = selected.Original
+	}
 	var original identifiedSigninContext
 	if json.Unmarshal(input, &original) != nil {
 		return invalid()
@@ -237,10 +244,10 @@ func (s *SigninService) decodeIdentifiedRateContext(wire []byte) (identifiedSign
 	if err != nil {
 		return invalid()
 	}
-	// contextWire stores the selected MFA wrapper, not just the identified
-	// payload. Reuse its encoder to bind the current selection/custody digest
-	// while exact bytes reject unknown, duplicate and noncanonical fields.
-	canonical, err = s.signinMFAContext(canonical)
+	// contextWire wraps CAPTCHA first, then MFA. Reuse that complete encoder
+	// to bind each selected verifier/issuer profile; exact bytes reject unknown,
+	// duplicate, substituted and noncanonical fields in either wrapper.
+	canonical, err = s.signinContext(canonical)
 	if err != nil || !bytes.Equal(canonical, wire) {
 		return invalid()
 	}

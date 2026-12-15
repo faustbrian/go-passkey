@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Opt into native CAPTCHA for identified and discoverable passkey sign-in,
+  including MFA starts. Preserve original anonymous proof custody in the
+  final transaction and apply the existing ceremony rate source.
+
 - Verify an originally issued passkey session against the published native
   session-rotation adapter. Cover original authority, atomic rollback and
   committed recovery without changing passkey or session defaults.
