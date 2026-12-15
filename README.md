@@ -147,8 +147,11 @@ module minimum remains Go 1.27.0. `make check`, `make ci` and `make fast-check`
 validate configuration, repository structure, cohesion, offline specification
 decisions, local documentation links and whole-tree/history secrets.
 CI uses the same structural commands plus validated PR-base or push-before
-changed-content secret checks on every change. Ordinary Required has a
-five-minute job limit; changed secrets have a forty-second fatal timeout.
+changed-content secret checks on every change. CI then runs the root
+module's declared tests with `golib check --local --module .` and type-checks
+it with `go vet ./...` both with `GOWORK=off` and with the committed `go.work`.
+Ordinary Required has a five-minute job limit; changed secrets have a
+forty-second fatal timeout.
 Scheduled/manual runs retain whole-tree secrets and online authority refresh.
 `make check-full` explicitly preserves the previous full/online contract.
 These commands do not run application tests or establish runtime/release proof.

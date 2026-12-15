@@ -44,6 +44,10 @@ an ancestor of HEAD. No missing-range fallback exists. Changed-content secrets
 run on every change, including documentation, with a fatal forty-second
 deadline and five-second termination grace. They cover committed additions
 and current contents of changed paths, not an arbitrary dirty workspace.
+Every Required run then executes `golib check --local --module .` for the root
+module's declared test gate and runs `go vet ./...` on the root module with
+`GOWORK=off` and with the committed `go.work`, since the workspace's postgres
+module can select different dependency versions than root module mode.
 Required is the sole job, capped at five minutes for ordinary events; failures,
 timeouts and cancellations cannot be converted into success. Public tooling,
 scanner caches and temporary resources are task-owned and cleaned on failure.
