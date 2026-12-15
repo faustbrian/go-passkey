@@ -79,6 +79,7 @@ type SigninService struct {
 	risk      risk.AuthenticationAdmissionCustody
 	effect    *sessionpg.PasskeySigninEffect
 	mfa       *signinMFAComposition
+	captcha   *signinCaptchaComposition
 }
 
 func (SigninConfig) Format(s fmt.State, _ rune) {
@@ -262,28 +263,28 @@ func (s *SigninService) prepareFlow(ctx context.Context, r SigninRequest, finish
 }
 
 func (s *SigninService) prepareProfile(ctx context.Context, r SigninRequest, finish, discoverable bool) (*signinInvocation, error) {
+	return s.prepareProfileWithCaptcha(ctx, r, finish, discoverable, nil)
+}
+
+func (s *SigninService) prepareProfileWithCaptcha(ctx context.Context, r SigninRequest, finish, discoverable bool, token []byte) (*signinInvocation, error) {
+	if s != nil && s.captcha != nil && finish && len(token) == 0 {
+		return nil, identity.ForbiddenError{}
+	}
 	p, err := s.prepareFlow(ctx, r, finish, discoverable)
 	if err != nil {
 		return nil, err
 	}
-	c := s.config()
-	subject := risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: p.identifier}
-	scope := risk.Context{Tenant: string(c.Protocol.TenantID), Operation: risk.Action(p.operation.OperationID), Attempt: string(r.CommandID)}
-	// identity.security.v1's risk subset admits anonymous/human/system actors,
-	// not service attribution. This remains an unauthenticated browser attempt;
-	// the service still owns the actual protocol and options command actor.
-	evaluated, err := c.Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: r.CommandID, CorrelationID: r.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(r.CommandID)}})
-	if err != nil {
-		return nil, err
-	}
-	riskAdmission, err := s.risk.Prepare(ctx, evaluated, scope, subject)
-	if err != nil {
+	if s.captcha != nil && finish {
+		// The selected proof binds the root verifier's exact response digest.
+		// Risk admission runs after that verification, before reservation or any
+		// protected effect, without a second unauthenticated response hash.
+		p.captcha = &signinCaptchaState{token: token}
+	} else if err := p.evaluateSigninRisk(ctx); err != nil {
 		return nil, err
 	}
 	if err := p.prepareDirectory(ctx); err != nil {
 		return nil, err
 	}
-	p.risk = riskAdmission
 	if discoverable {
 		return p, nil
 	}
@@ -298,6 +299,26 @@ func (s *SigninService) prepareProfile(ctx context.Context, r SigninRequest, fin
 		p.handle = nil
 	}
 	return p, nil
+}
+
+func (p *signinInvocation) evaluateSigninRisk(ctx context.Context) error {
+	s, r := p.service, p.request
+	c := s.config()
+	subject := risk.Subject{Network: r.Network, Device: r.Device, IdentifierDigest: p.identifier}
+	scope := risk.Context{Tenant: string(c.Protocol.TenantID), Operation: risk.Action(p.operation.OperationID), Attempt: string(r.CommandID)}
+	// identity.security.v1's risk subset admits anonymous/human/system actors,
+	// not service attribution. This remains an unauthenticated browser attempt;
+	// the service still owns the actual protocol and options command actor.
+	evaluated, err := c.Risk.Evaluation.Evaluate(ctx, risk.EvaluateRequest{Context: scope, Phase: risk.NonIssuing, Subject: subject, Attribution: &risk.DecisionAttribution{CommandID: r.CommandID, CorrelationID: r.CommandID, Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, Subject: identity.SecurityAuthenticationAttempt, SubjectID: string(r.CommandID)}})
+	if err != nil {
+		return err
+	}
+	riskAdmission, err := s.risk.Prepare(ctx, evaluated, scope, subject)
+	if err != nil {
+		return err
+	}
+	p.risk = riskAdmission
+	return nil
 }
 
 func (p *signinInvocation) prepareRecipient(ctx context.Context) error {
@@ -351,21 +372,33 @@ func (s *SigninService) AuthenticationOptions(ctx context.Context, r SigninReque
 // instead consumes only the assertion and creates the original TOTP challenge;
 // browser consumption and session issuance wait for independent factor proof.
 func (s *SigninService) Signin(ctx context.Context, r SigninCompletion) (SigninResult, error) {
+	return s.completeSignin(ctx, r, false, nil)
+}
+
+func (s *SigninService) completeSignin(ctx context.Context, r SigninCompletion, discoverable bool, token []byte) (SigninResult, error) {
 	if ctx == nil || s == nil || s.config == nil || len(r.CeremonyID) != 22 || len(r.Response) == 0 || len(r.Response) > 262144 {
 		return SigninResult{}, identity.InvalidInputError{Field: "passkey_signin"}
 	}
 	ctx, stop := context.WithTimeout(ctx, s.config().Protocol.MaximumDuration)
 	defer stop()
-	p, err := s.prepare(ctx, r.SigninRequest, true)
+	p, err := s.prepareProfileWithCaptcha(ctx, r.SigninRequest, true, discoverable, token)
 	if err != nil {
+		if discoverable {
+			if ctx.Err() != nil {
+				return SigninResult{}, ctx.Err()
+			}
+			return SigninResult{}, identity.ForbiddenError{}
+		}
 		return SigninResult{}, err
 	}
-	id, err := signinResponseCredentialID(r.Response)
-	if err != nil {
-		return SigninResult{}, err
-	}
-	if err := p.selectCredential(ctx, id); err != nil {
-		return SigninResult{}, err
+	if !discoverable {
+		id, err := signinResponseCredentialID(r.Response)
+		if err != nil {
+			return SigninResult{}, err
+		}
+		if err := p.selectCredential(ctx, id); err != nil {
+			return SigninResult{}, err
+		}
 	}
 	p.ceremonyID = r.CeremonyID
 	if err := p.readContext(ctx); err != nil {

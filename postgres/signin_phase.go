@@ -55,6 +55,7 @@ type signinInvocation struct {
 	applied                                  bool
 	enrolled                                 bool
 	mfa                                      *signinMFAState
+	captcha                                  *signinCaptchaState
 }
 
 func (*signinInvocation) Descriptor() kernel.ContributorDescriptor {
@@ -81,6 +82,9 @@ func (p *signinInvocation) binding() identity.CommandBinding {
 	return b
 }
 func (p *signinInvocation) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
+	if err := p.validateSigninCaptcha(c, plan.CaptchaEvidence); err != nil {
+		return err
+	}
 	if p.mfa != nil {
 		return p.validateMFACommand(c, plan)
 	}
@@ -139,6 +143,11 @@ func (p *signinInvocation) FinalizeAssertion(ctx context.Context, input webauthn
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
 	}
 	p.finalization, p.mutation = final, mutation
+	if p.captcha != nil {
+		if err := p.prepareSigninCaptcha(ctx, input); err != nil {
+			return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
+		}
+	}
 	if p.enrolled {
 		return p.finalizeMFAChallenge(ctx)
 	}
@@ -202,6 +211,9 @@ func (p *signinInvocation) makeCommand(fields []identity.FeatureField) (identity
 	riskFacts := p.risk.Prepared()
 	fields = append(fields, identity.FeatureField{Name: "passkey.signin.risk", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: bytes.Clone(riskFacts.Signature[:])}})
 	p.command, err = identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: p.binding(), Operation: p.operation, Fields: fields})
+	if err == nil {
+		p.command, err = p.bindSigninCaptcha(p.command)
+	}
 	return p.command, err
 }
 
@@ -360,6 +372,9 @@ func (p *signinInvocation) runtime() (*kernel.Coordinator, *kernel.ContributorRe
 		return nil, nil, err
 	}
 	contributors := []kernel.Contributor{p.service.directory, a, l, p}
+	if p.service.captcha != nil && p.operation == signinOperation(true) {
+		contributors = append(contributors, p.service.captcha.config.Repository)
+	}
 	if p.mfa != nil {
 		contributors = append(contributors, p.service.mfa.issuer)
 	}
@@ -389,7 +404,7 @@ func (p *signinInvocation) plan(coordinator *kernel.Coordinator, registry *kerne
 	if err != nil {
 		return kernel.CommandPlan{}, err
 	}
-	return coordinator.PrepareCommandPlan(b, command, kernel.CommandPlan{Contributors: registry.Descriptors(), SubjectType: subject, Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation}, Lifecycle: &kernel.LifecyclePlan{EventType: life, AfterVersion: 1}, Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}})
+	return coordinator.PrepareCommandPlan(b, command, kernel.CommandPlan{Contributors: registry.Descriptors(), SubjectType: subject, Feature: &kernel.FeatureRegistration{Contributor: p.Descriptor(), Operation: p.operation}, Lifecycle: &kernel.LifecyclePlan{EventType: life, AfterVersion: 1}, CaptchaEvidence: p.signinCaptchaPlan(), Audits: []kernel.AuditPlan{{EventType: b.OperationID, SchemaVersion: 1, BindingDigest: digest, RetentionClass: "protected", RetentionPolicyVersion: 1, RequiredRecordCount: 1, MaxRecordBytes: 16384, MaxAggregateBytes: 16384, Required: true}}})
 }
 
 func (p *signinInvocation) current(ctx context.Context, w kernel.Work) error {
@@ -572,7 +587,7 @@ func (p *signinInvocation) contextWire() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return p.service.signinMFAContext(wire)
+	return p.service.signinContext(wire)
 }
 func (p *signinInvocation) context(ctx context.Context, w kernel.Work, create bool) error {
 	wire, err := p.contextWire()
