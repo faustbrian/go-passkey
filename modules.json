@@ -128,7 +128,7 @@
         "lint": true,
         "mutation": false,
         "race": false,
-        "security": false,
+        "security": true,
         "tests": true
       }
     },
@@ -286,8 +286,8 @@
         "lint": true,
         "mutation": false,
         "race": false,
-        "security": false,
-        "tests": false
+        "security": true,
+        "tests": true
       }
     }
   ]
