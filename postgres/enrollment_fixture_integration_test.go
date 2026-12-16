@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"io/fs"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +76,7 @@ func newEnrollmentFixture(t *testing.T, reauthenticationClock ...func() time.Tim
 		proofNow = reauthenticationClock[0]
 	}
 	ctx, db := mappingDatabase(t)
-	pool, err := database.Connect(ctx, database.Config{DSN: os.Getenv("IDENTITY_POSTGRES_TEST_DSN"), MaxConns: 4, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = db.Config().Database; return nil }})
+	pool, err := database.Connect(ctx, database.Config{DSN: IntegrationDSN(t), MaxConns: 4, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = db.Config().Database; return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

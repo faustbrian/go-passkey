@@ -361,7 +361,7 @@ go test -tags=integration -race -count=1 \
   -run '^(TestPasskeySignup|TestKeyedPasskeySignup)' .
 ```
 
-Set `IDENTITY_POSTGRES_TEST_DSN` to that isolated cluster, never an existing
+Set `TEST_DATABASE_URL` to that isolated cluster, never an existing
 application database. Tests create/drop their own databases and audit roles.
 Reference/HTTP composition, conditional option presentation and passkey-session
 management are distinct profiles; signup alone does not claim them or full M16.

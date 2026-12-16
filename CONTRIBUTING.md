@@ -69,9 +69,18 @@ module readiness. No release is authorized by a green planning check.
 For implementation checks, keep the disposable Go environment above and run
 `go test -race . ./postgres` in this repository's checked-in workspace. Native
 integration tests additionally require an explicitly selected disposable local
-PostgreSQL database via `IDENTITY_POSTGRES_TEST_DSN`; they create/drop their own
+PostgreSQL database via `TEST_DATABASE_URL`; they create/drop their own
 isolated per-test databases and fresh audit roles. Never point them at an
 existing service or database. Run the affected journey with
 `go test -race -tags=integration -run '<selected test>' ./postgres`.
+If a run is killed before its cleanup, for example by a `go test -timeout`
+panic, its `test_*` databases and the audit roles stay behind, and every later
+run fails with SQLSTATE 42710. On that disposable server, drop the leftover
+databases first, because they hold objects the roles own, then the roles:
+
+```sh
+psql "$TEST_DATABASE_URL" -Atc "SELECT format('DROP DATABASE %I WITH (FORCE);', datname) FROM pg_database WHERE datname LIKE 'test\_%'" | psql "$TEST_DATABASE_URL"
+psql "$TEST_DATABASE_URL" -c 'DROP ROLE IF EXISTS audit_reader, audit_retention, audit_writer'
+```
 The implementation is not a release-qualified platform; full scope, external
 public-consumer and interoperability proof remain independently required.

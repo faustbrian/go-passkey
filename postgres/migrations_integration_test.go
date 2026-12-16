@@ -5,9 +5,7 @@ package postgres
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -218,33 +216,12 @@ func constraintError(t *testing.T, err error, code string) {
 
 func mappingDatabase(t *testing.T) (context.Context, *pgx.Conn) {
 	t.Helper()
-	config, err := pgx.ParseConfig(os.Getenv("IDENTITY_POSTGRES_TEST_DSN"))
-	if err != nil || config.Host != "127.0.0.1" || config.Database != "identity_test" {
-		t.Fatal("explicit disposable loopback identity_test required")
+	config, err := pgx.ParseConfig(IntegrationDSN(t))
+	if err != nil {
+		t.Fatal("fixture database", err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	t.Cleanup(cancel)
-	admin, err := pgx.ConnectConfig(ctx, config)
-	if err != nil {
-		t.Fatal("fixture admin", err)
-	}
-	name := "passkey_mapping_" + rand.Text()
-	quoted := pgx.Identifier{name}.Sanitize()
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoted); err != nil {
-		admin.Close(ctx)
-		t.Fatal("fixture database creation", err)
-	}
-	t.Cleanup(func() {
-		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
-		defer stop()
-		if _, err := admin.Exec(cleanup, "DROP DATABASE "+quoted); err != nil {
-			t.Error("fixture database cleanup", err)
-		}
-		if err := admin.Close(cleanup); err != nil {
-			t.Error("fixture admin cleanup", err)
-		}
-	})
-	config.Database = name
 	db, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
 		t.Fatal("fixture database", err)
