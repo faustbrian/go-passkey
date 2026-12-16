@@ -5,7 +5,6 @@ package postgres
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
@@ -53,7 +52,7 @@ INSERT INTO identity_passkey.user_handles(rp_namespace,tenant_id,user_id,user_ha
 INSERT INTO identity_passkey.credentials(rp_namespace,tenant_id,user_id,reference_id,credential_id,version,state,created_at) VALUES('shared-rp','tenant-a','user-a','ref-a',decode(repeat('02',64),'hex'),1,'active',clock_timestamp())`); err != nil {
 		t.Fatal("component owner state", err)
 	}
-	pool, err := database.Connect(ctx, database.Config{DSN: os.Getenv("IDENTITY_POSTGRES_TEST_DSN"), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = db.Config().Database; return nil }})
+	pool, err := database.Connect(ctx, database.Config{DSN: IntegrationDSN(t), MaxConns: 3, Configure: func(c *database.PoolConfig) error { c.ConnConfig.Database = db.Config().Database; return nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
