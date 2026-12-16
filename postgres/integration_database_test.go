@@ -60,7 +60,7 @@ func IntegrationDSN(t testing.TB) string {
 	}
 	config, err := pgx.ParseConfig(base)
 	location, parseErr := url.Parse(base)
-	if err != nil || parseErr != nil || config.Host != "127.0.0.1" {
+	if err != nil || parseErr != nil || config.Host != "127.0.0.1" || len(config.Fallbacks) > 0 {
 		t.Fatal("TEST_DATABASE_URL must be a URL naming a loopback PostgreSQL fixture")
 	}
 	random := make([]byte, 8)
