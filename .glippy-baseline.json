@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "duplicate-subtest-name",
+      "path": "signup_test.go",
+      "message_key": "duplicate-subtest-name",
+      "source_fingerprint": "063c2062ea0620d7fefcd646064b17dc768ad43de1147e4019c0e89876dcba76",
+      "count": 2
+    },
+    {
+      "rule_id": "duplicate-subtest-name",
+      "path": "signup_test.go",
+      "message_key": "duplicate-subtest-name",
+      "source_fingerprint": "3b3d3ef5489cf94d7c54b47f239342e9a62da1c223d10ba3592f093deb7146bd",
+      "count": 2
+    },
+    {
+      "rule_id": "duplicate-subtest-name",
+      "path": "signup_test.go",
+      "message_key": "duplicate-subtest-name",
+      "source_fingerprint": "851b1a92ae7717585ec152306ac02728dcef8c9415b02ebef33643e85ccae452",
+      "count": 2
+    },
+    {
+      "rule_id": "duplicate-subtest-name",
+      "path": "signup_test.go",
+      "message_key": "duplicate-subtest-name",
+      "source_fingerprint": "8add0caf423f7d2459c9043ea93f91fcaa740a20d469b29e1ec5e4173401a9c3",
+      "count": 2
+    }
+  ]
+}

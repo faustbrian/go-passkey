@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "entries": [
+    {
+      "rule_id": "nil-flow",
+      "path": "session_deletion_phase.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "3031580e5cf19513a464be869e6d1aca5bbe261a633a5f6d4605cd5166b2cc8f",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "session_enrollment_phase.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "0cb46b3e58dab5b52ac5fb53f3ab0512b7f1b39f6292c85a92702e641228e38d",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "session_enrollment_phase.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "57bb3c5da005d6d8369bf7fb05fda08b47cc95b53eeff67ac44e8c3c35df7173",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "session_enrollment_phase.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "e7d5ec76c4215dcaa666b91aef8e1c8323d8185d454f5d9d522daa2568bcf066",
+      "count": 1
+    },
+    {
+      "rule_id": "nil-flow",
+      "path": "session_enrollment_phase.go",
+      "message_key": "nil-method-call",
+      "source_fingerprint": "f4cd395ca0462d411d0ab346c31e5fdd6fa5b6a77d21032e447bd7f6b65bee5f",
+      "count": 1
+    }
+  ]
+}
