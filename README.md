@@ -4,7 +4,7 @@
 > enrollment, identified/discoverable signin and session APIs exist. Passkey-first
 > signup, complete management and platform qualification remain work.
 
-`go-passkey` implements the Golib boundary for identity-facing passkey
+`go-passkey` implements the boundary for identity-facing passkey
 enrolment, discoverable credentials, passwordless signup and sign-in, synced
 and backup state, credential naming, listing, deletion, and passkey-first
 policy. The plan keeps those concepts separate from WebAuthn verification,
@@ -128,11 +128,9 @@ background work. No release follows from these component contracts.
 
 ## Planning and verification
 
-The [repository goal](docs/goal.md) and `modules.json` record the planning scope
-and schema-v2 engineering inventory. Non-releasable state excludes this
-module from installable and released consumer catalogs. The local
-`make cohesion` target validates that boundary with the exact checksum-pinned
-`go-library-tools` release declared in `.golib.yaml`.
+The [repository goal](docs/goal.md) records the planning scope. The module
+is non-releasable and absent from installable and released consumer
+catalogs.
 
 Passing structural checks does not prove authentication behavior. Focused
 native tests cover bounded values, real mapping constraints and owner checks;
@@ -142,24 +140,12 @@ Security reports must use the private process, and the planned trust boundary
 and unresolved release-blocking risks are recorded in the
 [security policy](SECURITY.md).
 
-Use Go 1.27.2 and the checksum-pinned public Tools binary in `.golib.yaml`; the
-module minimum remains Go 1.27.0. `make check`, `make ci` and `make fast-check`
-validate configuration, repository structure, cohesion, offline specification
-decisions, local documentation links and whole-tree/history secrets.
-CI uses the same structural commands plus validated PR-base or push-before
-changed-content secret checks on every change. CI then runs the root
-module's declared tests with `golib check --local --module .` and type-checks
-it with `go vet ./...` both with `GOWORK=off` and with the committed `go.work`.
-Ordinary Required has a five-minute job limit; changed secrets have a
-forty-second fatal timeout.
-Scheduled/manual runs retain whole-tree secrets and online authority refresh.
-`make check-full` explicitly preserves the previous full/online contract.
-These commands do not run application tests or establish runtime/release proof.
-See [contributing](CONTRIBUTING.md) for public tooling installation and scope.
-
-See the versioned [Golib ecosystem index](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/README.md)
-and [package-family guidance](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/design-language.md#package-families-and-selection)
-for the shared design language.
+Use Go 1.27.2; the module minimum remains Go 1.27.0. `scripts/check.sh` runs
+the same checks as CI for both modules, including the `postgres` integration
+tests, which need a disposable PostgreSQL server in `TEST_DATABASE_URL`; CI
+provides one. CI also type-checks the root module with the committed
+`go.work` and scans new commits for secrets. These checks do not establish
+runtime or release proof. See [contributing](CONTRIBUTING.md) for details.
 
 ## License
 

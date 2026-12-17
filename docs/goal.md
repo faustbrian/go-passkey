@@ -34,7 +34,7 @@ discoverable credentials, passwordless signup and sign-in, synced and backup
 state, credential naming, listing, deletion, and passkey-first policy.
 
 The source planning record is
-`.ai/identity-platform/goals/passkey.md` in the Golib coordination tree, with
+`.ai/identity-platform/goals/passkey.md` in the coordination tree, with
 SHA-256
 `b2ffab7746ee7a8f984d6861efb8c08c547bbcc8aeda9f741e05be9d75b840fb`.
 That record contains proposed contracts; it is not implementation evidence.
@@ -45,10 +45,9 @@ That record contains proposed contracts; it is not implementation evidence.
   catalogs.
 - Record the frozen Service Edge family, passkey capabilities, ownership, and
   delivery lifecycle in schema-v2 engineering metadata.
-- Validate the metadata locally and in hosted CI with immutable,
-  checksum-verified public `go-library-tools` v2.1.2 tooling. Ordinary checks
-  retain offline structure/links and every-change secrets; scheduled/manual
-  checks retain online authority refresh. No runtime or release proof follows.
+- Validate the repository locally and in hosted CI with `scripts/check.sh` and
+  the tools pinned in `tools/go.mod`, plus secret scanning on every change. No
+  runtime or release proof follows.
 - Do not claim a public package identifier, installation path, runtime API,
   compatibility promise, or released behavior.
 - Keep the module non-releasable and its delivery release-blocked until the

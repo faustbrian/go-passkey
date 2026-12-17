@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Run CI with this repository's own `scripts/check.sh` and standard tools
+  pinned in `tools/go.mod`: `go vet`, tests including the `postgres`
+  integration tests against a PostgreSQL service container, glippy,
+  govulncheck, gosec and gitleaks. The repository no longer depends on
+  go-library-tools; `.golib.yaml`, `modules.json`, `packages.json`, the golib
+  Makefile and the cspell setup are removed.
 - Require go-authentication v3 and the go-identity, password and session
   versions the postgres module already uses, so the root module resolves
   `ActionPrimaryRequest.Proof` as the v3 `ReauthenticationProof` with or
