@@ -24,6 +24,9 @@ RACE_MODULES=()
 GOSEC_MODULES=(all)
 API_MODULES=()
 TEST_TAGS="integration"
+# go test -timeout, e.g. "30m" for slow integration suites; empty keeps the
+# default of 10 minutes per package.
+TEST_TIMEOUT="30m"
 # false runs build, vet and test per module against its own go.mod, for repos
 # whose modules pin versions that cannot share one workspace.
 WORKSPACE=true
@@ -61,6 +64,7 @@ tags=()
 # CI always runs the tests; locally, unchanged packages may come from the cache.
 count=()
 [[ -n "${CI:-}" ]] && count=(-count=1)
+[[ -n "$TEST_TIMEOUT" ]] && count+=(-timeout="$TEST_TIMEOUT")
 
 for module in "${modules[@]}"; do
   for step in "${steps[@]}"; do
