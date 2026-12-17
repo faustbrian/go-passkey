@@ -1,6 +1,6 @@
 # go-passkey documentation map
 
-[Repository README](../README.md) · [Current Golib portal](https://github.com/faustbrian/go-library-tools/blob/main/docs/ecosystem/README.md) · [Published ecosystem snapshot](https://github.com/faustbrian/go-library-tools/blob/v1.8.4/docs/ecosystem/README.md)
+[Repository README](../README.md)
 
 **Status: experimental, incomplete and non-releasable.** Component APIs exist;
 the complete identity-facing passkey workflow remains unfinished.

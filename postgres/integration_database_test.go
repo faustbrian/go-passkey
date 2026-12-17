@@ -67,7 +67,7 @@ func TestLoopbackFixtureGuard(t *testing.T) {
 var fixtureRoles = []string{"audit_reader", "audit_retention", "audit_writer"}
 
 // IntegrationDSN returns the URL of an empty database created for the calling
-// test on the golib PostgreSQL fixture that TEST_DATABASE_URL names. A test
+// test on the disposable PostgreSQL fixture that TEST_DATABASE_URL names. A test
 // whose ancestor already called it receives that ancestor's database instead.
 // When the creating test ends, the database is dropped WITH (FORCE), and so is
 // each role in fixtureRoles that did not exist before the test, because the
