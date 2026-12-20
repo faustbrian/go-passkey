@@ -95,6 +95,26 @@ mapping does not hide a later selected recovery key. Existing protocol and
 mapping histories are unchanged. Native signed-authenticator integration does
 not establish browser/platform interoperability for Ed25519.
 
+## Selected packed self-attestation
+
+Set `Protocol.Attestation = webauthn.PackedSelfAttestation` before constructing
+the native services to request direct packed self-attestation. The existing
+WebAuthn owner verifies the statement with the new credential's selected key;
+this proves key possession, not device or manufacturer provenance. No trusted
+certificate/metadata profile, second verifier or credential owner is introduced.
+
+Advance `Protocol.RelyingParty.Version` when changing the attestation policy.
+Keyed options bind the exact selection, so the same key cannot reconcile an
+original packed-self request under none. In-flight ceremonies retain their
+original policy; none downgrade and foreign-browser completion deny without
+credential/session effects. The zero/default `NoneAttestation` retains its
+deployed request digest and behavior. Assertion signin uses the existing UV,
+mapping, known-empty-factor and session owners without a fallback.
+
+`TestPackedSelfNativeEnrollmentAndSignin` exercises ES256 registration and
+genuine assertion signin through those native owners. This selected profile
+does not establish RS256 or browser/platform interoperability.
+
 ## Current-session removal with another resident key
 
 Explicitly construct `NewSessionDeletionService(pool, SessionDeletionConfig)`

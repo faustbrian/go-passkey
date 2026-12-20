@@ -80,7 +80,8 @@ func optionsProtocolFields(c webauthn.Config, namespace, policy string, version 
 		Development       bool
 		Namespace, Policy string
 		Version           uint64
-	}{c.TenantID, c.RelyingParty, c.Extensions, c.Algorithms, c.DevelopmentLocalhostHTTP, namespace, policy, version})
+		Attestation       webauthn.AttestationPolicy `json:",omitempty"`
+	}{c.TenantID, c.RelyingParty, c.Extensions, c.Algorithms, c.DevelopmentLocalhostHTTP, namespace, policy, version, c.Attestation})
 	if err != nil {
 		return nil, invalidOptionsRequest()
 	}

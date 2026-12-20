@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bind opt-in packed self-attestation to original keyed-options intent while
+  preserving legacy none digests. Consume the public WebAuthn owner for ES256
+  enrollment and signin without adding device-provenance trust or another owner.
+
 - Classify proven keyed-options rollback as `NotCommittedError` while retaining
   the original command and metadata-only recovery after a COMMIT disconnect.
   Unknown outcomes and current-policy failures remain fail closed.
