@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Classify proven keyed-options rollback as `NotCommittedError` while retaining
+  the original command and metadata-only recovery after a COMMIT disconnect.
+  Unknown outcomes and current-policy failures remain fail closed.
+
 - Opt into native CAPTCHA for identified and discoverable passkey sign-in,
   including MFA starts. Preserve original anonymous proof custody in the
   final transaction and apply the existing ceremony rate source.

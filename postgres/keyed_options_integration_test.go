@@ -248,7 +248,7 @@ func TestKeyedOptionsRecoverActualCommitDisconnect(t *testing.T) {
 			r := f.request(t, false)
 			r.Primary.CommandID = ""
 			request := KeyedRegistrationOptionsRequest{RegistrationRequest: r, IdempotencyKey: optionsKey(t, "disconnect-register-options")}
-			fault := &enrollmentCommitFault{before: before, marker: "INSERT INTO webauthn.ceremonies"}
+			fault := &enrollmentCommitFault{before: before, marker: "INSERT INTO webauthn.ceremonies", beforeErrorDelay: 2 * c.Coordinator.LeaseDuration}
 			pool, err := database.Connect(f.ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(p *database.PoolConfig) error {
 				p.ConnConfig.Database = f.pool.Raw().Config().ConnConfig.Database
 				p.ConnConfig.DialFunc = fault.dial
@@ -277,6 +277,12 @@ func TestKeyedOptionsRecoverActualCommitDisconnect(t *testing.T) {
 			}
 			if callErr == nil && (first.Receipt.Outcome != identity.CommitOutcomeCommitted || !first.Replayed) {
 				t.Fatal("ambiguous options returned zero-success metadata")
+			}
+			if before {
+				var aborted identity.NotCommittedError
+				if !errors.As(callErr, &aborted) || first.Receipt.Outcome != identity.CommitOutcomeNotCommitted || first.Receipt.Validate() != nil || !first.Replayed {
+					t.Fatal("expired disconnected options did not classify proven rollback", callErr)
+				}
 			}
 			if callErr != nil {
 				var pending identity.InProgressError
@@ -309,6 +315,12 @@ func TestKeyedOptionsRecoverActualCommitDisconnect(t *testing.T) {
 				if out.Receipt.Outcome == want {
 					if !out.Replayed || !before && err != nil {
 						t.Fatal("reconciled command shape invalid", err)
+					}
+					if before {
+						var aborted identity.NotCommittedError
+						if !errors.As(err, &aborted) {
+							t.Fatal("replayed rollback lost its terminal classification", err)
+						}
 					}
 					break
 				}
