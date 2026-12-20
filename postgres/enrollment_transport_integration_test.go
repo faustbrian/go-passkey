@@ -22,6 +22,8 @@ type enrollmentCommitFault struct {
 	marker string // Optional final-effect marker for other native workflows.
 	cancel context.CancelFunc
 	hit    atomic.Bool
+	// Delay returning the disconnect so recovery observes an expired lease.
+	beforeErrorDelay time.Duration
 }
 
 func TestEnrollmentFaultReaderPreservesPartialFrame(t *testing.T) {
@@ -79,6 +81,7 @@ func (c *enrollmentCommitConn) Write(p []byte) (int, error) {
 	}
 	if c.fault.cancel == nil && c.fault.before && c.mutation.Load() && len(p) >= 5 && p[0] == 'Q' && bytes.EqualFold(p[5:], []byte("commit\x00")) && c.fault.hit.CompareAndSwap(false, true) {
 		_ = c.Conn.Close()
+		time.Sleep(c.fault.beforeErrorDelay)
 		return 0, io.ErrUnexpectedEOF
 	}
 	return c.Conn.Write(p)
