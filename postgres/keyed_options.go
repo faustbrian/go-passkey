@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -118,6 +119,12 @@ func optionsMetadata(ctx context.Context, coordinator *kernel.Coordinator, q ide
 	// The public recovery owner validates the complete frozen receipt and, only
 	// for expired pending work, invokes its existing participant reconciliation.
 	receipt, err := coordinator.RecoverFeatureCommand(ctx, q, caller)
+	// RecoverFeatureCommand retains the kernel's dependency-failure error even
+	// after a proven rollback. Classify that valid terminal receipt, not outages
+	// without rollback evidence or distinct policy/cancellation failures.
+	if receipt.Outcome == identity.CommitOutcomeNotCommitted && receipt.Validate() == nil && errors.Is(err, identity.UnavailableError{}) {
+		return receipt, true, identity.NotCommittedError{CommandID: q.CommandID}
+	}
 	if err == nil {
 		switch receipt.Outcome {
 		case identity.CommitOutcomeCommitted:
