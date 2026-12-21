@@ -9,6 +9,7 @@ import (
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -29,6 +30,7 @@ import (
 type algorithmAuthenticator struct {
 	es         *ecdsa.PrivateKey
 	ed         ed25519.PrivateKey
+	rsa        *rsa.PrivateKey
 	id, handle []byte
 	count      uint32
 }
@@ -37,7 +39,9 @@ func newAlgorithmAuthenticator(t *testing.T, algorithm webauthn.Algorithm) *algo
 	t.Helper()
 	a := &algorithmAuthenticator{id: make([]byte, 32)}
 	var err error
-	if algorithm == webauthn.EdDSA {
+	if algorithm == webauthn.RS256 {
+		a.rsa, err = rsa.GenerateKey(rand.Reader, 2048)
+	} else if algorithm == webauthn.EdDSA {
 		_, a.ed, err = ed25519.GenerateKey(rand.Reader)
 	} else {
 		a.es, err = ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -53,6 +57,9 @@ func newAlgorithmAuthenticator(t *testing.T, algorithm webauthn.Algorithm) *algo
 
 func (a *algorithmAuthenticator) registration(t *testing.T, challenge string) []byte {
 	t.Helper()
+	if a.rsa != nil {
+		return rsaResidentRegistrationResponse(t, a.rsa, a.id, challenge)
+	}
 	if a.es != nil {
 		return residentRegistrationResponse(t, a.es, a.id, challenge)
 	}
@@ -79,6 +86,9 @@ func (a *algorithmAuthenticator) registration(t *testing.T, challenge string) []
 func (a *algorithmAuthenticator) assertion(t *testing.T, challenge string) []byte {
 	t.Helper()
 	a.count++
+	if a.rsa != nil {
+		return rsaPasskeyAssertion(t, a.rsa, a.id, a.handle, challenge, a.count)
+	}
 	if a.es != nil {
 		return enrollmentSignupAssertion(t, a.es, a.id, a.handle, challenge, a.count)
 	}
@@ -323,6 +333,9 @@ func TestPasskeySelectedAlgorithmSignupManagementAndRecovery(t *testing.T) {
 		{"Ed25519", []webauthn.Algorithm{webauthn.EdDSA}, webauthn.EdDSA, webauthn.EdDSA},
 		{"mixed-Ed-first", []webauthn.Algorithm{webauthn.EdDSA, webauthn.ES256}, webauthn.EdDSA, webauthn.ES256},
 		{"mixed-ES-first", []webauthn.Algorithm{webauthn.ES256, webauthn.EdDSA}, webauthn.ES256, webauthn.EdDSA},
+		{"RS256", []webauthn.Algorithm{webauthn.RS256}, webauthn.RS256, webauthn.RS256},
+		{"mixed-RSA-first", []webauthn.Algorithm{webauthn.RS256, webauthn.ES256}, webauthn.RS256, webauthn.ES256},
+		{"all-algorithms", []webauthn.Algorithm{webauthn.EdDSA, webauthn.RS256, webauthn.ES256}, webauthn.EdDSA, webauthn.RS256},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
 			j := newAlgorithmJourney(t, profile.algorithms, profile.first, profile.second)
@@ -419,9 +432,11 @@ func TestPasskeyRemovalCannotCountAnUnselectedAlgorithmAsRecovery(t *testing.T) 
 		{"Ed25519-cannot-count-ES256", []webauthn.Algorithm{webauthn.EdDSA}, webauthn.EdDSA, webauthn.ES256},
 		{"default-ES256-cannot-count-Ed25519", nil, webauthn.ES256, webauthn.EdDSA},
 		{"explicit-ES256-cannot-count-Ed25519", []webauthn.Algorithm{webauthn.ES256}, webauthn.ES256, webauthn.EdDSA},
+		{"RS256-cannot-count-ES256", []webauthn.Algorithm{webauthn.RS256}, webauthn.RS256, webauthn.ES256},
+		{"default-ES256-cannot-count-RS256", nil, webauthn.ES256, webauthn.RS256},
 	} {
 		t.Run(profile.name, func(t *testing.T) {
-			j := newAlgorithmJourney(t, []webauthn.Algorithm{webauthn.ES256, webauthn.EdDSA}, profile.first, profile.second)
+			j := newAlgorithmJourney(t, []webauthn.Algorithm{profile.first, profile.second}, profile.first, profile.second)
 			c := j.manager.config()
 			c.Protocol.Algorithms = profile.selected
 			s, err := NewSessionDeletionService(j.f.pool, c)

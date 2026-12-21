@@ -20,8 +20,10 @@ func TestPasskeyNativeAlgorithmProfiles(t *testing.T) {
 	}{
 		{nil, true}, {[]webauthn.Algorithm{webauthn.ES256}, true}, {[]webauthn.Algorithm{webauthn.EdDSA}, true},
 		{[]webauthn.Algorithm{webauthn.EdDSA, webauthn.ES256}, true}, {[]webauthn.Algorithm{webauthn.ES256, webauthn.EdDSA}, true},
+		{[]webauthn.Algorithm{webauthn.RS256}, true}, {[]webauthn.Algorithm{webauthn.RS256, webauthn.ES256}, true},
+		{[]webauthn.Algorithm{webauthn.EdDSA, webauthn.RS256, webauthn.ES256}, true},
 		{[]webauthn.Algorithm{}, false}, {[]webauthn.Algorithm{webauthn.ES256, webauthn.ES256}, false}, {[]webauthn.Algorithm{webauthn.EdDSA, webauthn.EdDSA}, false},
-		{[]webauthn.Algorithm{-257}, false}, {[]webauthn.Algorithm{99}, false}, {[]webauthn.Algorithm{webauthn.ES256, 99}, false}, {[]webauthn.Algorithm{webauthn.ES256, webauthn.EdDSA, webauthn.ES256}, false},
+		{[]webauthn.Algorithm{webauthn.RS256, webauthn.RS256}, false}, {[]webauthn.Algorithm{99}, false}, {[]webauthn.Algorithm{webauthn.ES256, 99}, false}, {[]webauthn.Algorithm{webauthn.ES256, webauthn.EdDSA, webauthn.ES256}, false},
 	} {
 		algorithms, valid := profile.algorithms, profile.valid
 		e := f.service.config()

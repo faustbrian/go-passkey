@@ -79,9 +79,9 @@ denies; it does not authorize regenerating a challenge or assuming rollback.
 
 ## Selected algorithms
 
-`Protocol.Algorithms` selects ES256 (`-7`), EdDSA (`-8`, Ed25519 only), or an
-ordered unique combination of both. Nil preserves the released ES256 default;
-explicit empty, duplicate, unknown and RS256 profiles deny construction. The
+`Protocol.Algorithms` selects ES256 (`-7`), EdDSA (`-8`, Ed25519 only), RS256
+(`-257`), or an ordered unique combination of these. Nil preserves the released
+ES256 default; explicit empty, duplicate and unknown profiles deny construction. The
 exact order and nil representation remain bound to original requests and
 ceremonies. Do not change the selected profile while continuing a ceremony.
 
@@ -94,6 +94,15 @@ does not make removing the last selected key safe; an earlier unselected
 mapping does not hide a later selected recovery key. Existing protocol and
 mapping histories are unchanged. Native signed-authenticator integration does
 not establish browser/platform interoperability for Ed25519.
+
+RS256 is an explicit compatibility selection, never an algorithm fallback. The
+public WebAuthn owner retains its RSA PKCS#1 v1.5/SHA-256, exponent 65537 and
+2048..8192-bit modulus bounds; this adapter adds no verifier. The selected native
+tests use genuine RSA signatures for none-attestation signup, password-proof and
+current-session enrollment, discoverable signin, rename, removal and
+metadata-only recovery. Default ES256 cannot use an RSA key, and an unselected
+RSA key cannot count as a remaining recovery path. These tests do not establish
+RSA browser/platform interoperability or complete passkey qualification.
 
 ## Selected packed self-attestation
 

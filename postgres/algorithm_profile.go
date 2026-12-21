@@ -12,11 +12,11 @@ func validPasskeyAlgorithms(algorithms []webauthn.Algorithm) bool {
 	if algorithms == nil {
 		return true
 	}
-	if len(algorithms) == 0 || len(algorithms) > 2 {
+	if len(algorithms) == 0 || len(algorithms) > 3 {
 		return false
 	}
 	for i, algorithm := range algorithms {
-		if algorithm != webauthn.ES256 && algorithm != webauthn.EdDSA || slices.Contains(algorithms[:i], algorithm) {
+		if algorithm != webauthn.ES256 && algorithm != webauthn.EdDSA && algorithm != webauthn.RS256 || slices.Contains(algorithms[:i], algorithm) {
 			return false
 		}
 	}

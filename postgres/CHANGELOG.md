@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Allow explicit RS256 passkey profiles through the existing public WebAuthn
+  owners, retaining ordered selection, the nil ES256 default and recovery-path
+  eligibility. No algorithm fallback, new verifier or device trust is added.
+
 - Bind opt-in packed self-attestation to original keyed-options intent while
   preserving legacy none digests. Consume the public WebAuthn owner for ES256
   enrollment and signin without adding device-provenance trust or another owner.
