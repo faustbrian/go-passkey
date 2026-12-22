@@ -92,6 +92,11 @@ func (s *SessionDeletionService) prepareRequest(ctx context.Context, custody pas
 	if err != nil {
 		return nil, out, err
 	}
+	if !finish {
+		if err := s.alreadyDeleted(ctx, r, read, record); err != nil {
+			return nil, out, err
+		}
+	}
 	if finish {
 		if _, err := identity.ParseCommandID(ceremony); err != nil || len(response) == 0 {
 			return nil, out, identity.InvalidInputError{Field: "passkey_removal_assertion"}
@@ -153,6 +158,26 @@ func (s *SessionDeletionService) prepareRequest(ctx context.Context, custody pas
 	}
 	out.Outcome = out.Receipt.Outcome
 	return p, out, err
+}
+
+// alreadyDeleted reports the repeat state of removal for the authenticated
+// caller's own revoked mapping before any key admission, command or ceremony.
+// It reads only rows scoped to that tenant/RP/user, so another user's or an
+// unknown reference keeps the ordinary generic denial path.
+func (s *SessionDeletionService) alreadyDeleted(ctx context.Context, r passkey.SessionDeleteRequestSpec, read session.GetResult, record session.SessionSpec) error {
+	c := s.owner.config()
+	var state string
+	err := s.owner.pool.Raw().QueryRow(ctx, `SELECT c.state FROM identity_passkey.credentials c JOIN identity_passkey.relying_parties p USING(rp_namespace) WHERE c.rp_namespace=$1 AND p.rp_id=$2 AND c.tenant_id=$3 AND c.user_id=$4 AND c.reference_id=$5`, c.Profile.RPNamespace, c.Protocol.RelyingParty.ID, string(record.TenantID), string(record.UserID), string(r.ReferenceID)).Scan(&state)
+	if stopped := ctx.Err(); stopped != nil {
+		return stopped
+	}
+	if err != nil || state != "revoked" {
+		return nil
+	}
+	if read.ValidateAt(c.Clock.Now().UTC()) != nil {
+		return identity.ForbiddenError{}
+	}
+	return passkey.ErrAlreadyDeleted
 }
 
 // DeleteOptions authenticates the actual current passkey session and creates
