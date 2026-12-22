@@ -133,7 +133,16 @@ usable resident key; it never invents password, email or OTP recovery. The exist
 password-proof `DeletionService` remains separate and unchanged.
 
 Install the selected kernel/MFA/passkey histories and WebAuthn migration 6
-before selecting it. The native module supplies no HTTP routes by itself.
+before selecting it.
+
+`DeleteOptions` for the authenticated caller's own already revoked reference
+returns `passkey.ErrAlreadyDeleted` after session authentication, CSRF and the
+self-user authorization decision, but before key admission and before the
+passkey-authority and recovery admission of the normal path. It creates no command, ceremony or
+effect and ignores the stale metadata version. Only rows of that tenant, RP and
+user are read, so an unowned or unknown reference keeps the generic denial. A
+same-key options retry for a target that has since been revoked therefore also
+returns `ErrAlreadyDeleted`, not the original options metadata. The native module supplies no HTTP routes by itself.
 
 1. Build `passkey.NewSessionDeleteRequest` with the current session credential,
    original cookie CSRF when selected, self-user delete caller, safe inventory

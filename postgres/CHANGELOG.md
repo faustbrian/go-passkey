@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report `passkey.ErrAlreadyDeleted` from current-session `DeleteOptions` when
+  the authenticated caller's own reference is already revoked, before key
+  admission and without a command, ceremony or effect. Unowned or unknown
+  references keep the generic denial; the password-proof profile is unchanged.
+
 - Allow explicit RS256 passkey profiles through the existing public WebAuthn
   owners, retaining ordered selection, the nil ES256 default and recovery-path
   eligibility. No algorithm fallback, new verifier or device trust is added.
