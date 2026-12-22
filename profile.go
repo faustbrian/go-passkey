@@ -24,6 +24,10 @@ var (
 	// ErrUnavailable redacts a failed platform or owned dependency operation.
 	// It is never evidence that a durable operation rolled back.
 	ErrUnavailable = errors.New("passkey: unavailable")
+	// ErrAlreadyDeleted reports that the authenticated caller's own referenced
+	// credential was already removed. It is the repeat state of removal, not a
+	// lookup of another user's reference, and carries no command or credential.
+	ErrAlreadyDeleted = errors.New("passkey: already deleted")
 )
 
 // UserHandle is an opaque identity-to-RP handle, not a public user ID, credential
