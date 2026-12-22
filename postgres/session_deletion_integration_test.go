@@ -4,6 +4,7 @@ package postgres
 
 import (
 	"crypto/ecdsa"
+	"errors"
 	"crypto/elliptic"
 	"crypto/rand"
 	"testing"
@@ -164,6 +165,7 @@ func TestPasskeySessionRemovalPreservesIndependentKeyAndRevokesSessions(t *testi
 			if _, err := service.RecoverDelete(f.ctx, request, query); err == nil {
 				t.Fatal("revoked original source obtained standalone recovery metadata")
 			}
+			proveSessionRemovalAlreadyDeleted(t, f, service, recovery)
 			passkeyJourneyReadInventoryLogout(t, remaining, next, label)
 		})
 	}
@@ -198,4 +200,43 @@ func TestPasskeySessionRemovalDeniesLastUsableKey(t *testing.T) {
 		t.Fatal("last-key denial returned no error")
 	}
 	passkeyJourneyReadInventoryLogout(t, f.signinFixture, f.issued, "Signin key")
+}
+
+// A fresh key for the caller's own removed reference reports the repeat
+// semantic state before admission: no command, ceremony or effect is created.
+// A reference the caller does not own stays a generic denial, not a disclosure.
+func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFixture, service *SessionDeletionService, current passkey.SessionDeleteRequestSpec) {
+	t.Helper()
+	counts := func() [4]int {
+		t.Helper()
+		var c [4]int
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM identity.commands),(SELECT count(*) FROM identity.request_key_mappings),(SELECT count(*) FROM webauthn.ceremonies),(SELECT count(*) FROM public.outbox_messages)`).Scan(&c[0], &c[1], &c[2], &c[3]); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	before := counts()
+	for _, version := range []uint64{current.ExpectedVersion, current.ExpectedVersion + 1} {
+		repeat := current
+		repeat.ExpectedVersion = version
+		out, err := service.DeleteOptions(f.ctx, passkey.SessionDeleteOptionsRequest{SessionDeleteRequest: passkey.NewSessionDeleteRequest(repeat), IdempotencyKey: optionsKey(t, "session-delete-repeat")})
+		if !errors.Is(err, passkey.ErrAlreadyDeleted) || out.CommandID != "" || out.Replayed {
+			t.Fatal("own removed reference did not report already-deleted", err)
+		}
+		if _, ok := out.Options.Ceremony(); ok {
+			t.Fatal("already-deleted revealed a removal ceremony")
+		}
+	}
+	if counts() != before {
+		t.Fatal("already-deleted created a command, key mapping, ceremony or effect")
+	}
+	unowned, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign := current
+	foreign.ReferenceID = identity.CredentialID(unowned)
+	if _, err := service.DeleteOptions(f.ctx, passkey.SessionDeleteOptionsRequest{SessionDeleteRequest: passkey.NewSessionDeleteRequest(foreign), IdempotencyKey: optionsKey(t, "session-delete-foreign")}); err == nil || errors.Is(err, passkey.ErrAlreadyDeleted) {
+		t.Fatal("unowned reference disclosed removal state", err)
+	}
 }
