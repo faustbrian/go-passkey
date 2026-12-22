@@ -3,15 +3,21 @@
 package postgres
 
 import (
+	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
+	"net"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/session"
 	passkey "github.com/faustbrian/go-passkey"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // All credentials and sessions below come from actual native registration,
@@ -226,8 +232,9 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 		return c
 	}
 	before := counts()
-	// The original options key, retried after its own completion revoked the
-	// target, reports the same state because the check precedes admission.
+	// The original options key under the new session would otherwise be a
+	// key-intent Conflict; ErrAlreadyDeleted takes precedence because the check
+	// precedes admission. This is not a true same-session replay.
 	for _, attempt := range []struct {
 		key     string
 		version uint64
@@ -244,6 +251,38 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 	}
 	if counts() != before {
 		t.Fatal("already-deleted created a command, key mapping, ceremony or effect")
+	}
+	// A failed state read reports unavailable; it never falls through to key
+	// admission or a generic denial that would hide the outage. Only that one
+	// read loses its connection; session and policy reads stay genuine.
+	fault := &alreadyDeletedReadFault{}
+	faulty, err := database.Connect(f.ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(c *database.PoolConfig) error {
+		c.ConnConfig.Database = f.pool.Raw().Config().ConnConfig.Database
+		c.ConnConfig.DialFunc = fault.dial
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 3*time.Second)
+		defer stop()
+		if err := faulty.Close(cleanup); err != nil {
+			t.Error(err)
+		}
+	}()
+	interrupted, err := NewSessionDeletionService(faulty, service.owner.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, unavailableErr := interrupted.DeleteOptions(f.ctx, passkey.SessionDeleteOptionsRequest{SessionDeleteRequest: passkey.NewSessionDeleteRequest(current), IdempotencyKey: optionsKey(t, "session-delete-unavailable")})
+	var unavailable identity.UnavailableError
+	var forbidden identity.ForbiddenError
+	if !fault.hit.Load() || !errors.As(unavailableErr, &unavailable) || errors.Is(unavailableErr, passkey.ErrAlreadyDeleted) || errors.As(unavailableErr, &forbidden) {
+		t.Fatal("failed already-deleted read did not report unavailable", unavailableErr)
+	}
+	if counts() != before {
+		t.Fatal("failed already-deleted read reached key admission")
 	}
 	// Authentication precedes disclosure: the invalidated original session
 	// cannot learn the state of its own removed reference.
@@ -287,10 +326,11 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 	otherUser := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant, user+"-peer", "revoked")
 	otherTenant := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant+"-peer", user, "revoked")
 	compromised := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant, user, "compromised")
+	otherRP := seedSessionRemovalRowRP(t, f, tenant, user, string(current.ReferenceID), tenant, user, "revoked", "peer-rp-namespace", "peer.example")
 	for _, target := range []struct {
 		name string
 		id   string
-	}{{"another user's revoked", otherUser}, {"another tenant's revoked", otherTenant}, {"own compromised", compromised}} {
+	}{{"another user's revoked", otherUser}, {"another tenant's revoked", otherTenant}, {"own compromised", compromised}, {"own revoked in another RP", otherRP}} {
 		denied := current
 		denied.ReferenceID = identity.CredentialID(target.id)
 		_, err := options(denied, "session-delete-"+target.id)
@@ -298,13 +338,20 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 			t.Fatal(target.name+" reference did not take the generic denial", err)
 		}
 	}
-	unseedSessionRemovalRows(t, f, otherUser, otherTenant, compromised)
+	unseedSessionRemovalRows(t, f, otherUser, otherTenant, compromised, otherRP)
 }
 
 // seedSessionRemovalRow copies the caller's genuinely removed rows into a
 // new reference for the given tenant/user/state with SQL, as the enrollment
 // fixture seeds its account. Missing tenant and user rows are copied too.
 func seedSessionRemovalRow(t *testing.T, f *sessionManagementTestFixture, tenant, user, reference, toTenant, toUser, state string) string {
+	t.Helper()
+	return seedSessionRemovalRowRP(t, f, tenant, user, reference, toTenant, toUser, state, "", "")
+}
+
+// seedSessionRemovalRowRP additionally places the copy in another RP
+// namespace with its own RP ID when namespace is not empty.
+func seedSessionRemovalRowRP(t *testing.T, f *sessionManagementTestFixture, tenant, user, reference, toTenant, toUser, state, namespace, rpID string) string {
 	t.Helper()
 	id, err := identity.NewCommandID()
 	if err != nil {
@@ -337,12 +384,21 @@ func seedSessionRemovalRow(t *testing.T, f *sessionManagementTestFixture, tenant
 			t.Fatal(table, err)
 		}
 	}
+	var source string
+	if err := tx.QueryRow(f.ctx, `SELECT rp_namespace FROM identity_passkey.credentials WHERE tenant_id=$1 AND reference_id=$2`, tenant, reference).Scan(&source); err != nil {
+		t.Fatal(err)
+	}
+	target := source
+	if namespace != "" {
+		target = namespace
+		copyRow("identity_passkey.relying_parties", "rp_namespace=$1 AND $2::text IS NOT NULL", "rp_namespace=$1, rp_id=$2", source, source, namespace, rpID)
+	}
 	copyRow("identity.users", "tenant_id=$1 AND user_id=$2", "tenant_id=$1, user_id=$2", tenant, user, toTenant, toUser)
 	copyRow("identity.credential_references", "tenant_id=$1 AND credential_id=$2", "tenant_id=$1, user_id=$2, credential_id=$3", tenant, reference, toTenant, toUser, string(id))
-	copyRow("identity_passkey.user_handles", "tenant_id=$1 AND user_id=$2", "tenant_id=$1, user_id=$2, user_handle=$3", tenant, user, toTenant, toUser, handle)
-	copyRow("identity_passkey.credentials", "tenant_id=$1 AND reference_id=$2", "tenant_id=$1, user_id=$2, reference_id=$3, credential_id=$4, state=$5", tenant, reference, toTenant, toUser, string(id), credential, state)
+	copyRow("identity_passkey.user_handles", "tenant_id=$1 AND user_id=$2", "tenant_id=$1, user_id=$2, user_handle=$3, rp_namespace=$4", tenant, user, toTenant, toUser, handle, target)
+	copyRow("identity_passkey.credentials", "tenant_id=$1 AND reference_id=$2", "tenant_id=$1, user_id=$2, reference_id=$3, credential_id=$4, state=$5, rp_namespace=$6", tenant, reference, toTenant, toUser, string(id), credential, state, target)
 	var seeded string
-	if err := tx.QueryRow(f.ctx, `SELECT state FROM identity_passkey.credentials WHERE tenant_id=$1 AND user_id=$2 AND reference_id=$3`, toTenant, toUser, string(id)).Scan(&seeded); err != nil || seeded != state {
+	if err := tx.QueryRow(f.ctx, `SELECT state FROM identity_passkey.credentials WHERE rp_namespace=$1 AND tenant_id=$2 AND user_id=$3 AND reference_id=$4`, target, toTenant, toUser, string(id)).Scan(&seeded); err != nil || seeded != state {
 		t.Fatal("seeded removal row absent", err)
 	}
 	if err := tx.Commit(f.ctx); err != nil {
@@ -358,4 +414,30 @@ func unseedSessionRemovalRows(t *testing.T, f *sessionManagementTestFixture, ref
 			t.Fatal(err)
 		}
 	}
+}
+
+// alreadyDeletedReadFault drops the connection that sends the already-deleted
+// state read, so only that query fails and its caller's context stays live.
+type alreadyDeletedReadFault struct{ hit atomic.Bool }
+
+func (f *alreadyDeletedReadFault) dial(ctx context.Context, network, address string) (net.Conn, error) {
+	c, err := (&net.Dialer{}).DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return &alreadyDeletedReadConn{Conn: c, fault: f}, nil
+}
+
+type alreadyDeletedReadConn struct {
+	net.Conn
+	fault *alreadyDeletedReadFault
+}
+
+func (c *alreadyDeletedReadConn) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("SELECT c.state FROM identity_passkey.credentials c JOIN identity_passkey.relying_parties")) {
+		c.fault.hit.Store(true)
+		_ = c.Conn.Close()
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
 }
