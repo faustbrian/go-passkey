@@ -4,9 +4,9 @@ package postgres
 
 import (
 	"crypto/ecdsa"
-	"errors"
 	"crypto/elliptic"
 	"crypto/rand"
+	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
@@ -165,7 +165,11 @@ func TestPasskeySessionRemovalPreservesIndependentKeyAndRevokesSessions(t *testi
 			if _, err := service.RecoverDelete(f.ctx, request, query); err == nil {
 				t.Fatal("revoked original source obtained standalone recovery metadata")
 			}
-			proveSessionRemovalAlreadyDeleted(t, f, service, recovery)
+			active := passkey.SessionDeleteRequestSpec{ReferenceID: identity.CredentialID(additional.ReferenceID), ExpectedVersion: additional.Version}
+			if !self {
+				active.ReferenceID, active.ExpectedVersion = f.request.ReferenceID, f.request.ExpectedVersion
+			}
+			proveSessionRemovalAlreadyDeleted(t, f, service, recovery, active.ReferenceID, active.ExpectedVersion)
 			passkeyJourneyReadInventoryLogout(t, remaining, next, label)
 		})
 	}
@@ -205,7 +209,7 @@ func TestPasskeySessionRemovalDeniesLastUsableKey(t *testing.T) {
 // A fresh key for the caller's own removed reference reports the repeat
 // semantic state before admission: no command, ceremony or effect is created.
 // A reference the caller does not own stays a generic denial, not a disclosure.
-func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFixture, service *SessionDeletionService, current passkey.SessionDeleteRequestSpec) {
+func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFixture, service *SessionDeletionService, current passkey.SessionDeleteRequestSpec, activeReference identity.CredentialID, activeVersion uint64) {
 	t.Helper()
 	counts := func() [4]int {
 		t.Helper()
@@ -229,6 +233,13 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 	}
 	if counts() != before {
 		t.Fatal("already-deleted created a command, key mapping, ceremony or effect")
+	}
+	// The caller's own active reference keeps the normal native path; as the
+	// last usable key it is denied there, never reported as already deleted.
+	own := current
+	own.ReferenceID, own.ExpectedVersion = activeReference, activeVersion
+	if _, err := service.DeleteOptions(f.ctx, passkey.SessionDeleteOptionsRequest{SessionDeleteRequest: passkey.NewSessionDeleteRequest(own), IdempotencyKey: optionsKey(t, "session-delete-own-active")}); err == nil || errors.Is(err, passkey.ErrAlreadyDeleted) {
+		t.Fatal("own active reference left the normal removal path", err)
 	}
 	unowned, err := identity.NewCommandID()
 	if err != nil {
