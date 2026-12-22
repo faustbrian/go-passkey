@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `ErrAlreadyDeleted`, the repeat state of removal for the authenticated
+  caller's own already removed credential. It carries no command or credential.
+
 - Run CI with this repository's own `scripts/check.sh` and standard tools
   pinned in `tools/go.mod`: `go vet`, tests including the `postgres`
   integration tests against a PostgreSQL service container, glippy,
