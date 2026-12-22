@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -13,6 +14,7 @@ import (
 	passkey "github.com/faustbrian/go-passkey"
 	database "github.com/faustbrian/go-postgres"
 	webauthn "github.com/faustbrian/go-webauthn"
+	"github.com/jackc/pgx/v5"
 )
 
 // SessionDeletionConfig selects actual passkey-session, CSRF, protocol, policy
@@ -171,7 +173,13 @@ func (s *SessionDeletionService) alreadyDeleted(ctx context.Context, r passkey.S
 	if stopped := ctx.Err(); stopped != nil {
 		return stopped
 	}
-	if err != nil || state != "revoked" {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if state != "revoked" {
 		return nil
 	}
 	if read.ValidateAt(c.Clock.Now().UTC()) != nil {
@@ -184,6 +192,9 @@ func (s *SessionDeletionService) alreadyDeleted(ctx context.Context, r passkey.S
 // original identified UV options bound to its intended target/version. The
 // options and completion keys are distinct requests to the same protected action.
 // An original retry returns metadata only, never another challenge or ceremony.
+// Exception: when the target is the caller's own already revoked reference,
+// it returns passkey.ErrAlreadyDeleted after authentication and authorization
+// but before key admission, including for a retry of the original key.
 func (s *SessionDeletionService) DeleteOptions(ctx context.Context, r passkey.SessionDeleteOptionsRequest) (out passkey.KeyedAssertionOptionsResult, err error) {
 	if ctx == nil || s == nil || s.owner == nil {
 		return out, identity.InvalidInputError{Field: "passkey_session_deletion"}
