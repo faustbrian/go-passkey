@@ -46,9 +46,14 @@ type signinMFAComposition struct {
 }
 
 // NewMFASigninService selects the additive native TOTP challenge profile.
-// NewSigninService remains known-empty-only. No IO or randomness occurs here;
+// NewSigninService remains known-empty-only. It refuses LastLoginMethod and
+// LastLoginMethodID: enrolled accounts complete in the MFA owner, which records
+// no passkey method, so a selected history would be silently partial. No IO or randomness occurs here;
 // pool, clock, authorization and envelope collaborators remain caller-owned.
 func NewMFASigninService(pool *database.Pool, c SigninConfig, m SigninMFAConfig) (*SigninService, error) {
+	if !validMFALastLoginSelection(c) {
+		return nil, identity.InvalidInputError{Field: "passkey_last_login_method"}
+	}
 	u, err := url.Parse(m.IssuerURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.RawQuery != "" || m.Lifetime < time.Second || m.Lifetime > 5*time.Minute || m.Lifetime%time.Second != 0 || m.MaxAttempts < 1 || m.MaxAttempts > 100 || m.Envelope == nil || len(m.EnvelopeKeyID) == 0 || len(m.EnvelopeKeyID) > 128 || m.Issuer.Audience != c.Profile.Audience || m.Issuer.Crypto.Issuer != m.IssuerURL {
 		return nil, identity.InvalidInputError{Field: "passkey_mfa"}
@@ -89,4 +94,10 @@ func (s *SigninService) signinMFAContext(original []byte) ([]byte, error) {
 		Original json.RawMessage
 		MFA      [32]byte
 	}{original, digest})
+}
+
+// validMFALastLoginSelection refuses last-login recording for the TOTP
+// challenge profile, where enrolled accounts never record.
+func validMFALastLoginSelection(c SigninConfig) bool {
+	return c.LastLoginMethod == nil && c.LastLoginMethodID == ""
 }

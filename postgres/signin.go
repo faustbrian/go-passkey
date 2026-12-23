@@ -55,6 +55,12 @@ type SigninConfig struct {
 	Repository      sessionpg.Config
 	Risk            risk.AuthenticationAdmissionCustodyConfig
 	IdentifierKey   []byte
+	// LastLoginMethod, when set, records LastLoginMethodID as the durable
+	// last-login observation inside each successful signin's own commit. The
+	// policy must allow the method; the signup runtime and NewMFASigninService
+	// (with its CAPTCHA variant) refuse it.
+	LastLoginMethod   *session.LastLoginMethodPolicy
+	LastLoginMethodID session.LoginMethodID
 }
 
 // SigninRequest is the adapter-neutral passkey data contract.
@@ -162,9 +168,16 @@ func newSigninRuntime(pool *database.Pool, c SigninConfig, signup bool) (*Signin
 	if err != nil {
 		return nil, err
 	}
+	if !validLastLoginSelection(c, signup) {
+		return nil, identity.InvalidInputError{Field: "passkey_last_login_method"}
+	}
 	var effect *sessionpg.PasskeySigninEffect
 	if !signup {
-		effect, err = sessionpg.NewPasskeySigninEffect(c.Repository, c.Profile, authority)
+		if c.LastLoginMethod != nil {
+			effect, err = sessionpg.NewPasskeySigninEffectWithLastLoginMethod(c.Repository, c.Profile, authority, *c.LastLoginMethod, c.LastLoginMethodID)
+		} else {
+			effect, err = sessionpg.NewPasskeySigninEffect(c.Repository, c.Profile, authority)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -481,4 +494,13 @@ func (p *signinInvocation) selectCredential(ctx context.Context, id []byte) erro
 	}
 	p.protocolVersion = credential.Version
 	return nil
+}
+
+// validLastLoginSelection requires the policy and method ID together, and
+// refuses them for signup, whose session effect never records a signin.
+func validLastLoginSelection(c SigninConfig, signup bool) bool {
+	if c.LastLoginMethod == nil {
+		return c.LastLoginMethodID == ""
+	}
+	return !signup && c.LastLoginMethod.Allows(c.LastLoginMethodID)
 }
