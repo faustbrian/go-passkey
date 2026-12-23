@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/faustbrian/go-authorization/v3"
@@ -11,6 +12,7 @@ import (
 	"github.com/faustbrian/go-identity/session"
 	passkey "github.com/faustbrian/go-passkey"
 	database "github.com/faustbrian/go-postgres"
+	"github.com/jackc/pgx/v5"
 )
 
 // DeletionConfig selects one trusted tenant/RP, genuine delete-specific signed
@@ -120,6 +122,13 @@ func (s *DeletionService) Delete(ctx context.Context, r passkey.DeleteRequest) (
 	if err != nil || out.Replayed {
 		return s.finishMetadata(ctx, r, read, spec, out, err)
 	}
+	// A retry of the original key keeps its committed metadata above. A fresh
+	// key for the caller's own removed reference reports the repeat state
+	// before proof preparation or consumption. It leaves only the request-key
+	// mapping, with no command record, so the same key reports it again.
+	if err := s.alreadyDeleted(ctx, r, read, spec); err != nil {
+		return passkey.DeleteResult{}, err
+	}
 	if err = p.prepare(ctx); err != nil {
 		if receipt, replayed, recoveryErr := optionsMetadata(ctx, coordinator, query, r.Primary.Caller); replayed {
 			out.Receipt, out.Replayed, out.Outcome = receipt, true, receipt.Outcome
@@ -148,6 +157,32 @@ func (s *DeletionService) Delete(ctx context.Context, r passkey.DeleteRequest) (
 		return out, identity.UnavailableError{}
 	}
 	return out, nil
+}
+
+// alreadyDeleted reports the repeat state of removal for the authenticated
+// caller's own revoked mapping. It reads only rows scoped to that tenant, RP
+// and user, so another user's, tenant's or RP's row and an unknown reference
+// keep the ordinary generic denial. A failed read reports unavailable.
+func (s *DeletionService) alreadyDeleted(ctx context.Context, r passkey.DeleteRequest, read session.GetResult, spec session.SessionSpec) error {
+	c := s.config()
+	var state string
+	err := s.readers.pool.Raw().QueryRow(ctx, `SELECT c.state FROM identity_passkey.credentials c JOIN identity_passkey.relying_parties p USING(rp_namespace) WHERE c.rp_namespace=$1 AND p.rp_id=$2 AND c.tenant_id=$3 AND c.user_id=$4 AND c.reference_id=$5`, c.RPNamespace, c.RPID, string(c.TenantID), string(spec.UserID), string(r.ReferenceID)).Scan(&state)
+	if stopped := ctx.Err(); stopped != nil {
+		return stopped
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return identity.UnavailableError{}
+	}
+	if state != "revoked" {
+		return nil
+	}
+	if read.ValidateAt(c.Password.Validation.Clock.Now().UTC()) != nil {
+		return identity.ForbiddenError{}
+	}
+	return passkey.ErrAlreadyDeleted
 }
 
 func (s *DeletionService) finishMetadata(ctx context.Context, r passkey.DeleteRequest, original session.GetResult, spec session.SessionSpec, out passkey.DeleteResult, observedErr error) (passkey.DeleteResult, error) {

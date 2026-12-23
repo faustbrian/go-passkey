@@ -323,10 +323,10 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 		t.Fatal(err)
 	}
 	tenant, user := string(spec.TenantID), string(spec.UserID)
-	otherUser := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant, user+"-peer", "revoked")
-	otherTenant := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant+"-peer", user, "revoked")
-	compromised := seedSessionRemovalRow(t, f, tenant, user, string(current.ReferenceID), tenant, user, "compromised")
-	otherRP := seedSessionRemovalRowRP(t, f, tenant, user, string(current.ReferenceID), tenant, user, "revoked", "peer-rp-namespace", "peer.example")
+	otherUser := seedSessionRemovalRow(t, f.enrollmentFixture, tenant, user, string(current.ReferenceID), tenant, user+"-peer", "revoked")
+	otherTenant := seedSessionRemovalRow(t, f.enrollmentFixture, tenant, user, string(current.ReferenceID), tenant+"-peer", user, "revoked")
+	compromised := seedSessionRemovalRow(t, f.enrollmentFixture, tenant, user, string(current.ReferenceID), tenant, user, "compromised")
+	otherRP := seedSessionRemovalRowRP(t, f.enrollmentFixture, tenant, user, string(current.ReferenceID), tenant, user, "revoked", "peer-rp-namespace", "peer.example")
 	for _, target := range []struct {
 		name string
 		id   string
@@ -338,20 +338,20 @@ func proveSessionRemovalAlreadyDeleted(t *testing.T, f *sessionManagementTestFix
 			t.Fatal(target.name+" reference did not take the generic denial", err)
 		}
 	}
-	unseedSessionRemovalRows(t, f, otherUser, otherTenant, compromised, otherRP)
+	unseedSessionRemovalRows(t, f.enrollmentFixture, otherUser, otherTenant, compromised, otherRP)
 }
 
 // seedSessionRemovalRow copies the caller's genuinely removed rows into a
 // new reference for the given tenant/user/state with SQL, as the enrollment
 // fixture seeds its account. Missing tenant and user rows are copied too.
-func seedSessionRemovalRow(t *testing.T, f *sessionManagementTestFixture, tenant, user, reference, toTenant, toUser, state string) string {
+func seedSessionRemovalRow(t *testing.T, f *enrollmentFixture, tenant, user, reference, toTenant, toUser, state string) string {
 	t.Helper()
 	return seedSessionRemovalRowRP(t, f, tenant, user, reference, toTenant, toUser, state, "", "")
 }
 
 // seedSessionRemovalRowRP additionally places the copy in another RP
 // namespace with its own RP ID when namespace is not empty.
-func seedSessionRemovalRowRP(t *testing.T, f *sessionManagementTestFixture, tenant, user, reference, toTenant, toUser, state, namespace, rpID string) string {
+func seedSessionRemovalRowRP(t *testing.T, f *enrollmentFixture, tenant, user, reference, toTenant, toUser, state, namespace, rpID string) string {
 	t.Helper()
 	id, err := identity.NewCommandID()
 	if err != nil {
@@ -407,7 +407,7 @@ func seedSessionRemovalRowRP(t *testing.T, f *sessionManagementTestFixture, tena
 	return string(id)
 }
 
-func unseedSessionRemovalRows(t *testing.T, f *sessionManagementTestFixture, references ...string) {
+func unseedSessionRemovalRows(t *testing.T, f *enrollmentFixture, references ...string) {
 	t.Helper()
 	for _, statement := range []string{`DELETE FROM identity_passkey.credentials WHERE reference_id=ANY($1)`, `DELETE FROM identity.credential_references WHERE credential_id=ANY($1)`} {
 		if _, err := f.pool.Raw().Exec(f.ctx, statement, references); err != nil {

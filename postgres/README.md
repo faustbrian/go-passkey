@@ -443,6 +443,15 @@ denies previously issued RP/user passkey sessions on their next authoritative
 comparison. User-wide credential epochs and the independent password session
 remain unchanged. No authenticator-local credential erasure is claimed.
 
+A fresh key for the authenticated caller's own already revoked reference
+returns `passkey.ErrAlreadyDeleted` after session, proof-binding and policy
+checks and after key admission, but before proof preparation or consumption.
+A retry of the original committed key still returns its original metadata.
+The fresh key leaves only its request-key mapping, with no command record, so
+the same key reports the same state again. Only that tenant, RP and user's rows are read: another
+user's, tenant's or RP's row, an unknown reference and an own compromised row
+keep the generic denial. A failed state read reports unavailable.
+
 `DeleteResult` contains only command durability metadata. Preserve identical
 key/input and original password-session custody on retry, including after
 proof expiry or consumption. Matching retries recover the original receipt
