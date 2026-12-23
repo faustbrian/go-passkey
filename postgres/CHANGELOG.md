@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `SigninConfig.LastLoginMethod` and `LastLoginMethodID`: a successful
+  passkey signin records the method as the durable last-login observation
+  inside its own commit. The policy must allow the method and both fields go
+  together. The signup runtime and `NewMFASigninService` (with
+  `NewMFASigninServiceWithCaptcha`) refuse them, since enrolled accounts
+  complete in the MFA owner and never record.
+
 - Report `passkey.ErrAlreadyDeleted` from password-proof `Delete` for the
   authenticated caller's own revoked reference with a fresh key, before proof
   preparation or consumption. The original key keeps its committed metadata;
