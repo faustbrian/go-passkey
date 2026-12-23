@@ -7,6 +7,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -345,7 +346,8 @@ func TestKeyedPasskeyDeleteRevokesActualSessionAndRetriesMetadata(t *testing.T) 
 	if err != nil || len(page.Credentials) != 1 || page.Credentials[0].Version != 2 {
 		t.Fatal("observed independent management version", err)
 	}
-	r := deletionRequest(t, f.enrollmentFixture, page.Credentials[0], "original-passkey-delete")
+	removed := page.Credentials[0]
+	r := deletionRequest(t, f.enrollmentFixture, removed, "original-passkey-delete")
 	first, err := removal.Delete(f.ctx, r)
 	if err != nil || first.CommandID == "" || first.Replayed || first.Outcome != identity.CommitOutcomeCommitted || first.Receipt.Validate() != nil || first.Receipt.Feature == nil || first.Receipt.Feature.BeforeVersion != 1 || first.Receipt.Feature.AfterVersion != 2 {
 		t.Fatal("genuine keyed removal did not commit exact reference transition", err)
@@ -379,11 +381,99 @@ func TestKeyedPasskeyDeleteRevokesActualSessionAndRetriesMetadata(t *testing.T) 
 	if err := f.pool.Raw().QueryRow(f.ctx, `SELECT count(*) FROM public.outbox_messages WHERE topic='identity.passkey.remove_credential'`).Scan(&events); err != nil || events != 1 {
 		t.Fatal("metadata retry repeated lifecycle", err)
 	}
+	// Proofs are rate limited per user, so one unconsumed proof serves every
+	// denied variant; each variant still has its own key and target.
+	base := deletionRequest(t, f.enrollmentFixture, removed, "delete-repeat")
+	proveDeletionAlreadyDeleted(t, f.enrollmentFixture, removal, removed, base)
 	if _, err := f.pool.Raw().Exec(f.ctx, `UPDATE session_store.sessions SET state='revoked' WHERE session_id='session-a'`); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := removal.Delete(f.ctx, r); err == nil || out.CommandID != "" {
 		t.Fatal("revoked password session disclosed original removal history")
+	}
+	revokedSession := base
+	revokedSession.IdempotencyKey = optionsKey(t, "delete-repeat-revoked-session")
+	if _, err := removal.Delete(f.ctx, revokedSession); err == nil || errors.Is(err, passkey.ErrAlreadyDeleted) {
+		t.Fatal("revoked password session learned removal state", err)
+	}
+}
+
+// After genuine removal, a fresh key for the caller's own revoked reference
+// reports the repeat state before proof preparation, so no proof is consumed
+// and no effect repeats. Only the caller's own revoked row qualifies; a failed
+// state read reports unavailable.
+func proveDeletionAlreadyDeleted(t *testing.T, f *enrollmentFixture, removal *DeletionService, removed CredentialMetadata, base passkey.DeleteRequest) {
+	t.Helper()
+	effects := func() [2]int {
+		t.Helper()
+		var c [2]int
+		if err := f.pool.Raw().QueryRow(f.ctx, `SELECT (SELECT count(*) FROM public.outbox_messages WHERE topic LIKE 'identity.passkey.%'),(SELECT count(*) FROM identity_password.reauthentication_records WHERE consumed_purpose='identity.passkey.delete')`).Scan(&c[0], &c[1]); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	before := effects()
+	variant := func(reference string, version uint64, key string) passkey.DeleteRequest {
+		r := base
+		r.ReferenceID, r.ExpectedVersion, r.IdempotencyKey = identity.CredentialID(reference), version, optionsKey(t, key)
+		return r
+	}
+	stale := base
+	// Proof creation has its own lifecycle rows, so only passkey effects and
+	// delete-purpose proof consumption are compared.
+	// The third attempt retries the first unchanged: its admitted command
+	// never finished, so the same key reports the same state again.
+	for i, request := range []passkey.DeleteRequest{stale, variant(removed.ReferenceID, removed.Version+1, "delete-repeat-current"), stale} {
+		out, err := removal.Delete(f.ctx, request)
+		if !errors.Is(err, passkey.ErrAlreadyDeleted) || out.CommandID != "" || out.Replayed {
+			t.Fatal("own removed reference did not report already-deleted", i, err)
+		}
+	}
+	if effects() != before {
+		t.Fatal("already-deleted consumed a proof or repeated an effect")
+	}
+	var forbidden identity.ForbiddenError
+	unknown, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := removal.Delete(f.ctx, variant(string(unknown), removed.Version, "delete-unknown")); !errors.As(err, &forbidden) {
+		t.Fatal("unknown reference left the generic denial", err)
+	}
+	const tenant, user = "01ARZ3NDEKTSV4RRFFQ69G5FAV", "01ARZ3NDEKTSV4RRFFQ69G5FAW"
+	otherUser := seedSessionRemovalRow(t, f, tenant, user, removed.ReferenceID, tenant, user+"-peer", "revoked")
+	otherTenant := seedSessionRemovalRow(t, f, tenant, user, removed.ReferenceID, tenant+"-peer", user, "revoked")
+	compromised := seedSessionRemovalRow(t, f, tenant, user, removed.ReferenceID, tenant, user, "compromised")
+	otherRP := seedSessionRemovalRowRP(t, f, tenant, user, removed.ReferenceID, tenant, user, "revoked", "peer-rp-namespace", "peer.example")
+	for _, target := range []struct{ name, id string }{{"another user's revoked", otherUser}, {"another tenant's revoked", otherTenant}, {"own compromised", compromised}, {"own revoked in another RP", otherRP}} {
+		if _, err := removal.Delete(f.ctx, variant(target.id, removed.Version, "delete-"+target.id)); errors.Is(err, passkey.ErrAlreadyDeleted) || !errors.As(err, &forbidden) {
+			t.Fatal(target.name+" reference did not take the generic denial", err)
+		}
+	}
+	unseedSessionRemovalRows(t, f, otherUser, otherTenant, compromised, otherRP)
+	// A password session does not read passkey RP rows before this point, so
+	// renaming that table fails only the state read. Restore it immediately.
+	if _, err := f.pool.Raw().Exec(f.ctx, `ALTER TABLE identity_passkey.relying_parties RENAME TO relying_parties_unavailable`); err != nil {
+		t.Fatal(err)
+	}
+	restored := false
+	restore := func() {
+		if !restored {
+			restored = true
+			if _, err := f.pool.Raw().Exec(context.Background(), `ALTER TABLE identity_passkey.relying_parties_unavailable RENAME TO relying_parties`); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	t.Cleanup(restore)
+	_, unavailableErr := removal.Delete(f.ctx, variant(removed.ReferenceID, removed.Version, "delete-unavailable"))
+	restore()
+	var unavailable identity.UnavailableError
+	if !errors.As(unavailableErr, &unavailable) || errors.Is(unavailableErr, passkey.ErrAlreadyDeleted) || errors.As(unavailableErr, &forbidden) {
+		t.Fatal("failed already-deleted read did not report unavailable", unavailableErr)
+	}
+	if effects() != before {
+		t.Fatal("failed already-deleted read consumed a proof or repeated an effect")
 	}
 }
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report `passkey.ErrAlreadyDeleted` from password-proof `Delete` for the
+  authenticated caller's own revoked reference with a fresh key, before proof
+  preparation or consumption. The original key keeps its committed metadata;
+  unowned, unknown and compromised references keep the generic denial.
+
 - Report `passkey.ErrAlreadyDeleted` from current-session `DeleteOptions` when
   the authenticated caller's own reference is already revoked, before key
   admission and without a command, ceremony or effect. Unowned or unknown
