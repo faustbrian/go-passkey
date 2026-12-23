@@ -421,8 +421,8 @@ func proveDeletionAlreadyDeleted(t *testing.T, f *enrollmentFixture, removal *De
 	stale := base
 	// Proof creation has its own lifecycle rows, so only passkey effects and
 	// delete-purpose proof consumption are compared.
-	// The third attempt retries the first unchanged: its admitted command
-	// never finished, so the same key reports the same state again.
+	// The third attempt retries the first unchanged: it left only a key
+	// mapping with no command record, so the same key reports it again.
 	for i, request := range []passkey.DeleteRequest{stale, variant(removed.ReferenceID, removed.Version+1, "delete-repeat-current"), stale} {
 		out, err := removal.Delete(f.ctx, request)
 		if !errors.Is(err, passkey.ErrAlreadyDeleted) || out.CommandID != "" || out.Replayed {

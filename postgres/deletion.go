@@ -124,8 +124,8 @@ func (s *DeletionService) Delete(ctx context.Context, r passkey.DeleteRequest) (
 	}
 	// A retry of the original key keeps its committed metadata above. A fresh
 	// key for the caller's own removed reference reports the repeat state
-	// before proof preparation or consumption; its admitted command stays
-	// unfinished, so the same key reports the state again.
+	// before proof preparation or consumption. It leaves only the request-key
+	// mapping, with no command record, so the same key reports it again.
 	if err := s.alreadyDeleted(ctx, r, read, spec); err != nil {
 		return passkey.DeleteResult{}, err
 	}
