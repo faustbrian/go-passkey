@@ -121,8 +121,10 @@ bound to the old epoch. It emits `passkey.compromised.v1` through the identity
 outbox and one `identity.passkey.mark_compromised` audit record; its command
 carries the stored counter as evidence. It has no authorization callback,
 recovery or last-key gate: the verified verdict and the kernel's reference,
-epoch and directory fences are its authority. The caller receives the ordinary
-signin denial, so a verdict is not distinguishable. Backup-eligible
+epoch and directory fences are its authority. The caller whose assertion
+records the verdict receives the ordinary signin denial, so a verdict is not
+distinguishable; a concurrent loser can see Conflict, Unknown or Unavailable,
+as ordinary signin does. Backup-eligible
 regressions remain counter risk only, and a compromised credential is
 terminal: it cannot sign in, be removed or be restored. Management, enrollment
 and deletion assertions keep the plain denial.

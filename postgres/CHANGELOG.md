@@ -11,7 +11,9 @@
   advances, and the kernel disables the reference and advances the user version
   and credential epoch, which ends every session bound to it. It emits
   `passkey.compromised.v1` and one `identity.passkey.mark_compromised` audit
-  record. The caller receives the ordinary signin denial. Management,
+  record. The verdict's caller receives the ordinary signin denial; a
+  concurrent loser can see Conflict, Unknown or Unavailable, as ordinary signin
+  does. Management,
   enrollment and deletion assertions keep the plain denial. Install
   `CredentialCompromiseMigrationSource` from go-identity/postgres first.
 

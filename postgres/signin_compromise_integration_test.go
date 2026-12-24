@@ -163,19 +163,81 @@ func TestPasskeySigninConcurrentClonesRecordOneVerdict(t *testing.T) {
 	before := readCompromiseState(t, f)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for _, c := range completions {
+	results := make([]SigninResult, len(completions))
+	errs := make([]error, len(completions))
+	for i, c := range completions {
 		wg.Add(1)
-		go func(c SigninCompletion) {
+		go func(i int, c SigninCompletion) {
 			defer wg.Done()
 			<-start
-			_, _ = f.signin.Signin(f.ctx, c)
-		}(c)
+			results[i], errs[i] = f.signin.Signin(f.ctx, c)
+		}(i, c)
 	}
 	close(start)
 	wg.Wait()
+	// Neither caller signs in: the winner gets the ordinary denial and the
+	// loser an ordinary concurrent signin error.
+	for i := range completions {
+		if errs[i] == nil || results[i].Session.Token != (session.Token{}) || results[i].Challenge != nil {
+			t.Fatal("a concurrent clone produced a signin result", i, errs[i])
+		}
+	}
 	after := readCompromiseState(t, f)
+	if after.sessions != before.sessions {
+		t.Fatalf("concurrent clones changed sessions: %+v -> %+v", before, after)
+	}
 	if after.events != before.events+1 || after.audits != before.audits+1 || after.mapping != "compromised" || after.credVer != before.credVer+1 || after.authority != strconv.Itoa(mustAtoi(t, before.authority)+1) || after.credentialEpoch != before.credentialEpoch+1 {
 		t.Fatalf("concurrent clones did not record exactly one verdict: %+v -> %+v", before, after)
+	}
+}
+
+// discoverableCompromiseCompletion opens a genuine identifier-free ceremony
+// and signs it with the fixture key at counter, as a cloned authenticator
+// would.
+func discoverableCompromiseCompletion(t *testing.T, f *signinFixture, counter uint32) DiscoverableSigninCompletion {
+	t.Helper()
+	r := discoverableRequest(f.request(t, session.BrowserSession))
+	options, err := f.signin.DiscoverableAuthenticationOptions(f.ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ceremony, ok := options.Ceremony()
+	if !ok {
+		t.Fatal("assertion ceremony absent")
+	}
+	challenge := signinChallenge(t, f.ctx, options.TransferJSON)
+	r.CommandID, err = identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return DiscoverableSigninCompletion{DiscoverableSigninRequest: r, CeremonyID: ceremony.ID, Response: f.assertion(t, challenge, counter)}
+}
+
+// The identifier-free path records the same verdict with the same deltas.
+func TestPasskeyDiscoverableSigninCloneVerdictMarksCompromised(t *testing.T) {
+	f := newDiscoverableSigninFixture(t)
+	installCredentialCompromise(t, f)
+	if _, err := f.signin.DiscoverableSignin(f.ctx, discoverableCompromiseCompletion(t, f, 1)); err != nil {
+		t.Fatal("genuine discoverable signin", err)
+	}
+	ageProducingCeremony(t, f)
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := f.key
+	f.key = other
+	forged := discoverableCompromiseCompletion(t, f, 1)
+	f.key = original
+	_, ordinaryErr := f.signin.DiscoverableSignin(f.ctx, forged)
+	before := readCompromiseState(t, f)
+	result, err := f.signin.DiscoverableSignin(f.ctx, discoverableCompromiseCompletion(t, f, 1))
+	if !errors.As(err, new(identity.ForbiddenError)) || ordinaryErr == nil || err.Error() != ordinaryErr.Error() || errors.As(err, new(webauthn.CloneDetected)) || result.Session.Token != (session.Token{}) {
+		t.Fatal("discoverable clone verdict was distinguishable from an ordinary denial", err, ordinaryErr)
+	}
+	after := readCompromiseState(t, f)
+	if after.mapping != "compromised" || after.enabled != "false" || after.compromised != "true" || after.events != before.events+1 || after.audits != before.audits+1 || after.consumed != before.consumed+1 || after.sessions != before.sessions || after.credVer != before.credVer+1 || after.authority != strconv.Itoa(mustAtoi(t, before.authority)+1) || after.userVersion != before.userVersion+1 || after.credentialEpoch != before.credentialEpoch+1 {
+		t.Fatalf("discoverable verdict did not commit exactly once: %+v -> %+v", before, after)
 	}
 }
 
