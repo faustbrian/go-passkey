@@ -253,11 +253,12 @@ func TestKeyedOptionsRecoverActualCommitDisconnect(t *testing.T) {
 			request := KeyedRegistrationOptionsRequest{RegistrationRequest: r, IdempotencyKey: optionsKey(t, "disconnect-register-options")}
 			fault := &enrollmentCommitFault{before: before, marker: "INSERT INTO webauthn.ceremonies"}
 			fault.disconnected = func() {
-				// The fixture database holds only this command, so expiring
-				// every live lease expires exactly its lease.
+				// Expire exactly the live keyed register-options command of
+				// this tenant; the call has not returned its ID yet.
 				ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 				defer stop()
-				if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()`); err != nil {
+				tag, err := f.pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE tenant_id=$1 AND purpose='identity.passkey.register-options' AND lease_until>clock_timestamp()`, string(request.Primary.TenantID))
+				if err != nil || tag.RowsAffected() != 1 {
 					t.Error("expire disconnected command lease", err)
 				}
 			}
