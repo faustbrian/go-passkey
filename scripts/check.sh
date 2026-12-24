@@ -17,13 +17,15 @@
 #   RACE_MODULES  modules whose tests run with -race
 #   GOSEC_MODULES modules that must pass gosec
 #   API_MODULES   modules whose exported API must stay compatible
-#   TEST_TAGS     build tags for go vet and go test, e.g. "integration"
+#   TEST_TAGS     build tags for go vet and go test, e.g. "integration";
+#                 the environment may set it for one run, as CI does to vet
+#                 the integration build without running its tests
 set -euo pipefail
 
 RACE_MODULES=()
 GOSEC_MODULES=(all)
 API_MODULES=()
-TEST_TAGS="integration"
+TEST_TAGS="${TEST_TAGS:-integration}"
 # go test -timeout, e.g. "30m" for slow integration suites; empty keeps the
 # default of 10 minutes per package.
 TEST_TIMEOUT="30m"
