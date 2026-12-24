@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SessionAuthority.RequireOrganizationActorPasskeySession` and
+  `RequireOrganizationActorMFAPasskeySession`: native organization Work
+  fences the acting user's passkey session (factor, then RP mapping) or the
+  mapping of its passkey/TOTP session after the caller's TOTP fence.
+
 - Record a WebAuthn clone verdict on signin. A genuine assertion that does not
   advance a non-backup-eligible credential's counter, for a ceremony issued
   after that counter was committed, runs the kernel credential-compromise
@@ -16,6 +21,7 @@
   does. Management,
   enrollment and deletion assertions keep the plain denial. Install
   `CredentialCompromiseMigrationSource` from go-identity/postgres first.
+||||||| parent of 52b01c1 (feat(postgres): fence passkey org actors)
 
 - Pin go-identity/postgres at 7ed1c23b, which adds
   `Coordinator.TerminalReplayError`. No behaviour change here.

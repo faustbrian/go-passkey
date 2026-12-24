@@ -346,3 +346,49 @@ func authorityReadError(ctx context.Context, err error) error {
 	}
 	return identity.UnavailableError{}
 }
+
+// RequireOrganizationActorPasskeySession fences the acting user's original
+// passkey session in native organization membership or invitation Work: its
+// known-empty factor generation, then its active RP/handle/credential mapping,
+// in that lock order. The command's target may be another user; its actor
+// must be the session's user. The native owner must fence directory, passkey
+// credential, policy and session possession in the same Work. Every error
+// requires abort; no proof, factor or mapping state changes.
+func (a *SessionAuthority) RequireOrganizationActorPasskeySession(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, namespace string, record session.Session) error {
+	spec, version, _, err := a.record(namespace, record)
+	if err != nil || ctx == nil {
+		return identity.ForbiddenError{}
+	}
+	c := a.config()
+	bounded, stop := context.WithTimeout(ctx, c.MaximumDuration)
+	defer stop()
+	if err := mfapg.RequireOrganizationActorPasskeySessionFactors(bounded, w, owner, record); err != nil {
+		return err
+	}
+	return requireMappingAuthority(bounded, w.Query, c, spec, version, true)
+}
+
+// RequireOrganizationActorMFAPasskeySession fences the active mapping of the
+// acting user's completed passkey/TOTP session in native organization
+// membership or invitation Work. The native owner must first fence that
+// session's TOTP factor (mfapostgres.RequireOrganizationActorTOTPSessionFactor):
+// factor locks precede mapping locks. Every error requires abort.
+func (a *SessionAuthority) RequireOrganizationActorMFAPasskeySession(ctx context.Context, w kernel.Work, owner kernel.FeatureExecutionContributor, namespace string, record session.Session) error {
+	if ctx == nil {
+		return identity.ForbiddenError{}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s, version, err := a.mfaRecord(namespace, record)
+	if err != nil {
+		return err
+	}
+	b, f, _, err := w.FeatureScope(owner)
+	if err != nil || b.TenantID != s.TenantID || !mfapg.OrganizationActorFactorScope(b, f, s.UserID) {
+		return identity.ForbiddenError{}
+	}
+	bounded, stop := context.WithTimeout(ctx, a.config().MaximumDuration)
+	defer stop()
+	return requireMappingAuthority(bounded, w.Query, a.config(), s, version, true)
+}
