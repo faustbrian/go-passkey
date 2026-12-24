@@ -104,6 +104,34 @@ metadata-only recovery. Default ES256 cannot use an RSA key, and an unselected
 RSA key cannot count as a remaining recovery path. These tests do not establish
 RSA browser/platform interoperability or complete passkey qualification.
 
+## Clone verdict on signin
+
+Signin selects the WebAuthn clone verdict. When a genuinely signed assertion
+does not advance a credential's nonzero counter, the credential is not backup
+eligible, and the ceremony was issued after the stored counter was committed
+(`Store.CheckCloneVerdict` admits it on the primary), signin runs the kernel
+credential-compromise command `identity.passkey.mark-compromised` (schema
+`identity.passkey.mark-compromised.clone-verdict-v1`) under the original
+command ID, with the reference as its record and the credential holder as its
+actor. It consumes the ceremony, records the compromised protocol credential
+with its key erased, marks the mapping `compromised` and advances the RP/user
+passkey generation. In the same Work the kernel disables the reference and
+advances the user version and credential epoch, which denies every session
+bound to the old epoch. It emits `passkey.compromised.v1` through the identity
+outbox and one `identity.passkey.mark_compromised` audit record; its command
+carries the stored counter as evidence. It has no authorization callback,
+recovery or last-key gate: the verified verdict and the kernel's reference,
+epoch and directory fences are its authority. The caller whose assertion
+records the verdict receives the ordinary signin denial, so a verdict is not
+distinguishable; a concurrent loser can see Conflict, Unknown or Unavailable,
+as ordinary signin does. Backup-eligible
+regressions remain counter risk only, and a compromised credential is
+terminal: it cannot sign in, be removed or be restored. Management, enrollment
+and deletion assertions keep the plain denial.
+
+The database needs go-identity/postgres `CredentialCompromiseMigrationSource`
+installed before signin is enabled.
+
 ## Selected packed self-attestation
 
 Set `Protocol.Attestation = webauthn.PackedSelfAttestation` before constructing

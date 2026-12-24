@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Record a WebAuthn clone verdict on signin. A genuine assertion that does not
+  advance a non-backup-eligible credential's counter, for a ceremony issued
+  after that counter was committed, runs the kernel credential-compromise
+  command `identity.passkey.mark-compromised` (`clone-verdict-v1` schema): the
+  ceremony is consumed, the protocol credential is marked compromised with its
+  key erased, the mapping becomes `compromised`, the passkey generation
+  advances, and the kernel disables the reference and advances the user version
+  and credential epoch, which ends every session bound to it. It emits
+  `passkey.compromised.v1` and one `identity.passkey.mark_compromised` audit
+  record. The verdict's caller receives the ordinary signin denial; a
+  concurrent loser can see Conflict, Unknown or Unavailable, as ordinary signin
+  does. Management,
+  enrollment and deletion assertions keep the plain denial. Install
+  `CredentialCompromiseMigrationSource` from go-identity/postgres first.
+
 - Pin go-identity/postgres at 7ed1c23b, which adds
   `Coordinator.TerminalReplayError`. No behaviour change here.
 

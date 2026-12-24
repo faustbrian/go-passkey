@@ -56,6 +56,9 @@ type signinInvocation struct {
 	enrolled                                 bool
 	mfa                                      *signinMFAState
 	captcha                                  *signinCaptchaState
+	// compromise selects the separate clone-verdict command; it issues no
+	// session and never rides the signin command.
+	compromise bool
 }
 
 func (*signinInvocation) Descriptor() kernel.ContributorDescriptor {
@@ -74,6 +77,9 @@ func (p *signinInvocation) binding() identity.CommandBinding {
 		actor, kind = identity.ActorID(p.user().ID), authorization.SubjectUser
 	}
 	b := identity.CommandBinding{CommandID: p.request.CommandID, TenantID: c.Protocol.TenantID, ActorID: actor, ActorKind: kind, RecordID: string(p.request.CommandID), OperationID: p.operation.OperationID, SchemaID: p.operation.SchemaID, SchemaVersion: 1, PolicyID: c.Flow.PolicyID, PolicyVersion: c.Flow.PolicyVersion, CorrelationID: p.request.CorrelationID}
+	if p.compromise {
+		b.RecordID = string(p.reference.ID)
+	}
 	if p.finalization != nil {
 		b.UserID = p.user().ID
 	} else {
@@ -82,6 +88,12 @@ func (p *signinInvocation) binding() identity.CommandBinding {
 	return b
 }
 func (p *signinInvocation) ValidateFeatureCommand(c identity.Command, plan kernel.CommandPlan) error {
+	if p.compromise {
+		if c != p.command || p.finalization == nil {
+			return identity.ForbiddenError{}
+		}
+		return p.finalization.Validate(c, plan)
+	}
 	if err := p.validateSigninCaptcha(c, plan.CaptchaEvidence); err != nil {
 		return err
 	}
@@ -141,6 +153,15 @@ func (p *signinInvocation) FinalizeAssertion(ctx context.Context, input webauthn
 	final, err := p.service.protocol.DiscoverableAssertionFinalization(input)
 	if err != nil {
 		return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
+	}
+	if mutation.Clone {
+		// Admission on the primary first: a too-early verdict is the same
+		// plain denial as an unselected regression and stages nothing.
+		if err := p.service.protocol.CheckCloneVerdict(ctx, input); err != nil {
+			return webauthn.Credential{}, identity.CommitOutcomeInvalid, err
+		}
+		p.finalization, p.mutation = final, mutation
+		return p.finalizeCompromise(ctx, final)
 	}
 	p.finalization, p.mutation = final, mutation
 	if p.captcha != nil {
@@ -461,6 +482,9 @@ func (p *signinInvocation) current(ctx context.Context, w kernel.Work) error {
 }
 
 func (p *signinInvocation) ApplyFeature(ctx context.Context, w kernel.Work, c identity.Command) (identity.FeatureReceipt, error) {
+	if p.compromise {
+		return p.applyCompromise(ctx, w, c)
+	}
 	if p.mfa != nil {
 		return p.applyMFAChallenge(ctx, w, c)
 	}
@@ -514,6 +538,9 @@ func (p *signinInvocation) ApplyFeature(ctx context.Context, w kernel.Work, c id
 }
 
 func (p *signinInvocation) CheckFeatureCommit(ctx context.Context, w kernel.Work, c identity.Command) error {
+	if p.compromise {
+		return p.checkCompromise(ctx, w, c)
+	}
 	if p.mfa != nil {
 		return p.checkMFAChallenge(ctx, w, c)
 	}
