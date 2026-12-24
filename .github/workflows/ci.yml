@@ -42,6 +42,10 @@ jobs:
         with:
           go-version-file: .go-version
       - run: scripts/check.sh
+      # check.sh already vets the default integration build. The other tagged
+      # builds need their fixtures to run, not to compile: vet them too so a
+      # type or import break there fails CI instead of staying hidden.
+      - run: TEST_TAGS="integration browser" scripts/check.sh vet
 
   workspace-vet:
     name: Type-check the root module with the committed workspace
