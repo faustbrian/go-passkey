@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Pin go-identity/postgres at 7ed1c23b, which adds
+  `Coordinator.TerminalReplayError`. No behaviour change here.
+
 - Add `SigninConfig.LastLoginMethod` and `LastLoginMethodID`: a successful
   passkey signin records the method as the durable last-login observation
   inside its own commit. The policy must allow the method and both fields go
