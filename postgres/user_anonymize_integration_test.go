@@ -5,6 +5,9 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -12,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	kernel "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/session"
+	"github.com/faustbrian/go-passkey"
 	database "github.com/faustbrian/go-postgres"
 )
 
@@ -36,6 +41,12 @@ func TestUserAnonymizeErasesPasskeyMetadataAndAcknowledgesOnce(t *testing.T) {
 		t.Fatal("pending signin context", err)
 	}
 	anonymizeExec(t, ctx, pool, `UPDATE identity_passkey.credentials SET display_label='Work laptop' WHERE tenant_id='`+anonymizeTenant+`'`)
+	// An enrollment context of the user is erased; a user-NULL discoverable
+	// signin context names nobody and stays.
+	anonymizeExec(t, ctx, pool, `INSERT INTO identity_passkey.enrollment_contexts(rp_namespace,ceremony_id,tenant_id,user_id,session_id,session_version,user_epoch,identifier_epoch,credential_epoch,factor_epoch,passkey_epoch)
+ SELECT rp_namespace,'EEEEEEEEEEEEEEEEEEEEEE',tenant_id,user_id,'enrollment-session',1,1,1,1,1,1 FROM identity_passkey.user_handles WHERE tenant_id='`+anonymizeTenant+`' AND user_id='`+anonymizeUser+`'`)
+	anonymizeExec(t, ctx, pool, `INSERT INTO identity_passkey.signin_contexts(rp_namespace,ceremony_id,tenant_id,user_id,admission)
+ SELECT rp_namespace,'DDDDDDDDDDDDDDDDDDDDDD',tenant_id,NULL,'\x7b7d'::bytea FROM identity_passkey.user_handles WHERE tenant_id='`+anonymizeTenant+`' AND user_id='`+anonymizeUser+`'`)
 	anonymizeExec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('`+anonymizeTenant+`','01ARZ3NDEKTSV4RRFFQ69G5FAX','active',1)`)
 	installPasskeyAnonymize(t, ctx, pool)
 	config := passkeyAnonymizeConfig(t)
@@ -43,6 +54,19 @@ func TestUserAnonymizeErasesPasskeyMetadataAndAcknowledgesOnce(t *testing.T) {
 	worker, err := NewUserAnonymizeContributor(pool, config)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Without the signup schema, Signup on is a mismatch too.
+	signupOn := config
+	signupOn.Signup = true
+	mismatched, err := NewUserAnonymizeContributor(pool, signupOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Ready(ctx); err != nil {
+		t.Fatal("matching selection refused", err)
+	}
+	if err := mismatched.Ready(ctx); err == nil {
+		t.Fatal("Signup selected without the signup schema")
 	}
 	if held, err := worker.Contribute(ctx, scope, 1); err != nil || held.State != UserAnonymizePending || !held.Held || held.Acknowledgement.Valid() {
 		t.Fatal("held anonymization did not stay pending", held.State, err)
@@ -70,6 +94,10 @@ func TestUserAnonymizeErasesPasskeyMetadataAndAcknowledgesOnce(t *testing.T) {
 	}
 	if label, contexts := passkeyAnonymizeState(t, ctx, pool); label != 0 || contexts != 0 {
 		t.Fatal("erasure left personal state", label, contexts)
+	}
+	var anonymous int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_passkey.signin_contexts WHERE user_id IS NULL AND ceremony_id='DDDDDDDDDDDDDDDDDDDDDD'`).Scan(&anonymous); err != nil || anonymous != 1 {
+		t.Fatal("erasure removed a signin context naming nobody", anonymous, err)
 	}
 	var mappings, handles int
 	if err := pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM identity_passkey.credentials WHERE tenant_id=$1 AND user_id=$2),
@@ -108,12 +136,125 @@ func TestUserAnonymizeErasesPasskeyMetadataAndAcknowledgesOnce(t *testing.T) {
 	if _, err := pool.Raw().Exec(ctx, `UPDATE identity_passkey.user_anonymizations SET erased=erased+1`); err == nil {
 		t.Fatal("completed checkpoint was rewritten")
 	}
+	// A user whose only row is a handle without personal metadata is applied
+	// with nothing erased: the first checkpoint, not proved absence.
+	anonymizeExec(t, ctx, pool, `INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('`+anonymizeTenant+`','01ARZ3NDEKTSV4RRFFQ69G5FAY','active',1);
+ INSERT INTO identity_passkey.user_handles(rp_namespace,tenant_id,user_id,user_handle,authority_version)
+ SELECT rp_namespace,tenant_id,'01ARZ3NDEKTSV4RRFFQ69G5FAY',decode(repeat('5a',32),'hex'),1 FROM identity_passkey.user_handles WHERE tenant_id='`+anonymizeTenant+`' AND user_id='`+anonymizeUser+`'`)
+	bare := passkeyAnonymizeAdmission(t, ctx, pool, "01ARZ3NDEKTSV4RRFFQ69G5FAY", original.CommandID, config)
+	anonymizeExec(t, ctx, pool, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id='`+anonymizeTenant+`' AND user_id='01ARZ3NDEKTSV4RRFFQ69G5FAY'`)
+	if applied, err := worker.Contribute(ctx, bare, 8); err != nil || applied.State != UserAnonymizeApplied || applied.Acknowledgement.Record().CheckpointVersion != 1 {
+		t.Fatal("handle-only user did not apply with nothing erased", applied.State, err)
+	}
 	// A user with no passkey rows acknowledges not-applicable, never silence.
 	empty := passkeyAnonymizeAdmission(t, ctx, pool, "01ARZ3NDEKTSV4RRFFQ69G5FAX", original.CommandID, config)
 	anonymizeExec(t, ctx, pool, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE tenant_id='`+anonymizeTenant+`' AND user_id='01ARZ3NDEKTSV4RRFFQ69G5FAX'`)
 	none, err := worker.Contribute(ctx, empty, 8)
 	if err != nil || none.State != UserAnonymizeNotApplicable || none.Acknowledgement.Record().Status != identity.LifecycleAcknowledgementNotApplicable {
 		t.Fatal("absent state did not acknowledge not-applicable", none.State, err)
+	}
+}
+
+// A completed passkey-first signup leaves a signup context whose admission
+// names the created user; with Signup selected it is erased.
+func TestUserAnonymizeErasesPasskeySignupContexts(t *testing.T) {
+	f, s := newSignupFixture(t, true)
+	ctx, pool := f.ctx, f.pool
+	c := s.core.config()
+	r := signupBrowserRequest(t, f, s)
+	r.CommandID = ""
+	caller := authorization.DecisionContext{PolicyRevision: 1, Request: authorization.Request{Subject: authorization.Subject{ID: authorization.SubjectID(c.Flow.ActorID), Kind: authorization.SubjectServiceAccount}, Tenant: authorization.TenantID(c.Protocol.TenantID), Action: "identity.passkey.register-options", Resource: authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(r.FlowID)}}}
+	begin, err := s.KeyedRegistrationOptions(ctx, passkey.KeyedSignupOptionsRequest{SignupRequest: r, IdempotencyKey: optionsKey(t, "anonymize-signup-options"), Caller: caller})
+	if err != nil {
+		t.Fatal("signup options", err)
+	}
+	r.CorrelationID = string(begin.CommandID)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credential := bytes.Repeat([]byte{0x31}, 32)
+	challenge := signinChallenge(t, ctx, begin.Options.TransferJSON)
+	ceremony, _ := begin.Options.Ceremony()
+	if r.CommandID, err = identity.NewCommandID(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Signup(ctx, passkey.SignupCompletion{SignupRequest: r, CeremonyID: ceremony.ID, Response: residentRegistrationResponse(t, key, credential, challenge), Label: "Signup key"})
+	if err != nil {
+		t.Fatal("signup", err)
+	}
+	spec, err := result.Session.Session.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	created := string(spec.UserID)
+	countSignups := func() int {
+		t.Helper()
+		var n int
+		if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_passkey.signup_contexts WHERE position(convert_to('"User":"'||$1::text||'"','UTF8') IN admission)>0`, created).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if countSignups() == 0 {
+		t.Fatal("signup left no context naming the created user")
+	}
+	privacy := kernel.PrivacyExportMigrationSource{Base: kernel.StatusMigrationSource{Base: kernel.MigrationSource{}, Version: 10}, Version: 500}
+	fence := kernel.UserAnonymizeFenceMigrationSource{Base: privacy, Version: 501, ValidationVersion: 502}
+	history, err := (kernel.UserAnonymizeCascadeMigrationSource{Base: fence, Version: 503}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range history {
+		if step.Version() >= 500 {
+			anonymizeExec(t, ctx, pool, step.UpSQL())
+		}
+	}
+	// Malformed admission bytes in an unrelated signup context must fail
+	// neither the index build nor erasure, nor a later ordinary insert.
+	anonymizeExec(t, ctx, pool, `INSERT INTO identity_passkey.signup_contexts(rp_namespace,ceremony_id,tenant_id,admission)
+ SELECT rp_namespace,'MMMMMMMMMMMMMMMMMMMMMM',tenant_id,'\xff'::bytea FROM identity_passkey.signup_contexts LIMIT 1`)
+	steps, err := (UserAnonymizeMigrationSource{CheckpointVersion: 600, EnrollmentSubjectVersion: 601, SigninSubjectVersion: 602, SignupSubjectVersion: 603}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		anonymizeExec(t, ctx, pool, step.UpSQL())
+	}
+	config := passkeyAnonymizeConfig(t)
+	scope := passkeyAnonymizeAdmission(t, ctx, pool, created, r.CommandID, config)
+	anonymizeExec(t, ctx, pool, `UPDATE identity.users SET legal_hold=false,legal_hold_version=legal_hold_version+1 WHERE user_id='`+created+`'`)
+	// With the signup schema installed, Signup off fails closed: neither
+	// readiness nor a batch may skip the signup residue.
+	skipping, err := NewUserAnonymizeContributor(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := skipping.Ready(ctx); err == nil {
+		t.Fatal("Signup off was ready with the signup schema installed")
+	}
+	if got, err := skipping.Contribute(ctx, scope, 1024); err == nil || got.Acknowledgement.Valid() {
+		t.Fatal("Signup off erased or acknowledged without signup contexts", got.State, err)
+	}
+	if countSignups() == 0 {
+		t.Fatal("a refused batch changed signup contexts")
+	}
+	config.Signup = true
+	worker, err := NewUserAnonymizeContributor(pool, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := worker.Contribute(ctx, scope, 1024); err != nil || got.State != UserAnonymizeApplied {
+		t.Fatal("signup context erasure", got.State, err)
+	}
+	if countSignups() != 0 {
+		t.Fatal("erasure kept a signup context naming the user")
+	}
+	anonymizeExec(t, ctx, pool, `INSERT INTO identity_passkey.signup_contexts(rp_namespace,ceremony_id,tenant_id,admission)
+ SELECT rp_namespace,'NNNNNNNNNNNNNNNNNNNNNN',tenant_id,'{"User":'::bytea FROM identity_passkey.signup_contexts WHERE ceremony_id='MMMMMMMMMMMMMMMMMMMMMM'`)
+	var malformed int
+	if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM identity_passkey.signup_contexts WHERE ceremony_id IN ('MMMMMMMMMMMMMMMMMMMMMM','NNNNNNNNNNNNNNNNNNNNNN')`).Scan(&malformed); err != nil || malformed != 2 {
+		t.Fatal("malformed unrelated signup contexts were dropped", malformed, err)
 	}
 }
 

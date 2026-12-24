@@ -35,7 +35,8 @@ type UserAnonymizeState string
 const (
 	// UserAnonymizeApplied carries the original durable checkpoint.
 	UserAnonymizeApplied UserAnonymizeState = "applied"
-	// UserAnonymizeNotApplicable proves the target had no WebAuthn rows when
+	// UserAnonymizeNotApplicable proves the target had no passkey handle and
+	// no enrollment context (nor, with Signup, a signup context naming it) when
 	// erasure was admitted.
 	UserAnonymizeNotApplicable UserAnonymizeState = "not-applicable"
 	// UserAnonymizePending retains a hold or unfinished erasure batches.
@@ -66,6 +67,10 @@ type UserAnonymizeConfig struct {
 	RetentionPolicyVersion uint64
 	CurrentKeyVersion      uint32
 	RetainedKeys           map[uint32]identity.LifecycleAcknowledgementEvidenceKey
+	// Signup selects erasure of passkey-first signup contexts. Set it exactly
+	// when SignupMigrationSource is installed: Contribute and Ready refuse a
+	// mismatch, so signup residue cannot be skipped by misconfiguration.
+	Signup bool
 }
 
 // Format withholds evidence keys.
@@ -79,8 +84,9 @@ func (UserAnonymizeConfig) Format(s fmt.State, _ rune) {
 // subject.
 //
 // Erasure follows the W2 set recorded for this consumer: every mapping of the
-// user loses its display label and last-used time, and every pending enrollment
-// and signin context of the user is deleted. The opaque user handle, the
+// user loses its display label and last-used time; every enrollment and signin
+// context of the user is deleted; and every passkey-first signup context whose
+// admission names the user, which signup later created, is deleted. The opaque user handle, the
 // mapping rows and their reference and credential IDs stay as pseudonymous
 // tombstones, because handle and credential-ID uniqueness across the RP
 // namespace must survive (goals/passkey-postgres.md), and
@@ -92,11 +98,13 @@ type UserAnonymizeContributor struct {
 	currentKeyVersion uint32
 	keys              map[uint32]identity.LifecycleAcknowledgementEvidenceKey
 	commit            func(context.Context, pgx.Tx) error
+	signup            bool
 }
 
 // NewUserAnonymizeContributor copies the immutable contract and key selection
-// without I/O. Install UserAnonymizeMigrationSource after the native WebAuthn
-// and kernel anonymization-cascade schemas before enabling it.
+// without I/O. Install UserAnonymizeMigrationSource after the passkey mapping,
+// signin and UserAnonymizeAuthorityMigrationSource schemas and the kernel
+// anonymization-cascade schema before enabling it.
 func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig) (*UserAnonymizeContributor, error) {
 	invalid := identity.InvalidInputError{Field: "passkey_user_anonymize"}
 	if pool == nil || pool.Raw() == nil || config.MaximumDuration < time.Millisecond || config.MaximumDuration > 5*time.Second ||
@@ -126,7 +134,7 @@ func NewUserAnonymizeContributor(pool *database.Pool, config UserAnonymizeConfig
 	}
 	return &UserAnonymizeContributor{pool: pool, maximumDuration: config.MaximumDuration,
 		selection:         kernel.UserAnonymizeConsumerSelection{ID: userAnonymizeConsumer, Contract: config.ConsumerContract, RetentionPolicyVersion: config.RetentionPolicyVersion},
-		currentKeyVersion: config.CurrentKeyVersion, keys: keys,
+		currentKeyVersion: config.CurrentKeyVersion, keys: keys, signup: config.Signup,
 		commit: func(ctx context.Context, tx pgx.Tx) error { return tx.Commit(ctx) }}, nil
 }
 
@@ -174,6 +182,9 @@ func validUserAnonymizeScope(ctx context.Context, scope kernel.UserAnonymizeCasc
 
 func (s *UserAnonymizeContributor) stage(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) (UserAnonymizeResult, error) {
 	var zero UserAnonymizeResult
+	if err := s.requireSignupSelection(ctx, tx); err != nil {
+		return zero, err
+	}
 	admission, err := kernel.LockUserAnonymizeConsumerAdmission(ctx, tx, scope, s.selection)
 	if err != nil {
 		return zero, err
@@ -202,10 +213,10 @@ func (s *UserAnonymizeContributor) stage(ctx context.Context, tx pgx.Tx, scope k
 		if err != nil || tag.RowsAffected() != 1 {
 			return zero, userAnonymizeFailure(ctx)
 		}
-		progress.erased += uint64(changed)
+		progress.erased += uint64(changed) // #nosec G115 -- eraseBatch bounds changed to 1..limit (at most 1024).
 	}
 	var remaining bool
-	if err := tx.QueryRow(ctx, userAnonymizeRemainingSQL, string(scope.TenantID), string(scope.UserID)).Scan(&remaining); err != nil {
+	if err := tx.QueryRow(ctx, s.selectSQL(userAnonymizeRemainingSQL, userAnonymizeRemainingSignupSQL), string(scope.TenantID), string(scope.UserID)).Scan(&remaining); err != nil {
 		return zero, userAnonymizeFailure(ctx)
 	}
 	if remaining {
@@ -239,7 +250,7 @@ func (s *UserAnonymizeContributor) lockProgress(ctx context.Context, tx pgx.Tx, 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return progress, userAnonymizeFailure(ctx)
 	}
-	if err := tx.QueryRow(ctx, userAnonymizePresentSQL, string(scope.TenantID), string(scope.UserID)).Scan(&progress.present); err != nil {
+	if err := tx.QueryRow(ctx, s.selectSQL(userAnonymizePresentSQL, userAnonymizePresentSignupSQL), string(scope.TenantID), string(scope.UserID)).Scan(&progress.present); err != nil {
 		return progress, userAnonymizeFailure(ctx)
 	}
 	if _, err := tx.Exec(ctx, insertUserAnonymizeProgressSQL, string(scope.TenantID), string(scope.UserID), string(scope.CascadeID), strconv.FormatUint(scope.Generation, 10),
@@ -249,8 +260,9 @@ func (s *UserAnonymizeContributor) lockProgress(ctx context.Context, tx pgx.Tx, 
 	return progress, nil
 }
 
-// eraseBatch erases enrollment contexts first, then signin contexts, then
-// mapping metadata, each in canonical key order, never more than limit rows.
+// eraseBatch erases enrollment contexts first, then signin and signup
+// contexts, then mapping metadata, each in canonical key order, never more
+// than limit rows.
 func (s *UserAnonymizeContributor) eraseBatch(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, limit int) (int64, error) {
 	var total int64
 	for _, step := range []struct {
@@ -259,11 +271,15 @@ func (s *UserAnonymizeContributor) eraseBatch(ctx context.Context, tx pgx.Tx, sc
 	}{
 		{eraseUserAnonymizeEnrollmentsSQL, func(n int64) []any { return []any{string(scope.TenantID), string(scope.UserID), n} }},
 		{eraseUserAnonymizeSigninsSQL, func(n int64) []any { return []any{string(scope.TenantID), string(scope.UserID), n} }},
+		{s.selectSQL("", eraseUserAnonymizeSignupsSQL), func(n int64) []any { return []any{string(scope.TenantID), string(scope.UserID), n} }},
 		{eraseUserAnonymizeMappingsSQL, func(n int64) []any { return []any{string(scope.TenantID), string(scope.UserID), n} }},
 	} {
 		remaining := int64(limit) - total
 		if remaining == 0 {
 			break
+		}
+		if step.sql == "" {
+			continue
 		}
 		tag, err := tx.Exec(ctx, step.sql, step.args(remaining)...)
 		if err != nil || tag.RowsAffected() < 0 || tag.RowsAffected() > remaining {
@@ -272,6 +288,37 @@ func (s *UserAnonymizeContributor) eraseBatch(ctx context.Context, tx pgx.Tx, sc
 		total += tag.RowsAffected()
 	}
 	return total, nil
+}
+
+// Ready refuses a contributor whose Signup selection disagrees with the
+// installed schema: an installed signup context table with Signup off would
+// silently keep signup residue that names anonymized users.
+func (s *UserAnonymizeContributor) Ready(ctx context.Context) error {
+	if s == nil || s.pool == nil || ctx == nil {
+		return identity.InvalidInputError{Field: "passkey_user_anonymize"}
+	}
+	call, cancel := context.WithTimeout(ctx, s.maximumDuration)
+	defer cancel()
+	return s.requireSignupSelection(call, s.pool.Raw())
+}
+
+func (s *UserAnonymizeContributor) requireSignupSelection(ctx context.Context, reader userAnonymizeReader) error {
+	var installed bool
+	if err := reader.QueryRow(ctx, `SELECT to_regclass('identity_passkey.signup_contexts') IS NOT NULL`).Scan(&installed); err != nil {
+		return userAnonymizeFailure(ctx)
+	}
+	if installed != s.signup {
+		return identity.UnavailableError{}
+	}
+	return nil
+}
+
+// selectSQL picks the signup variant when signup contexts are selected.
+func (s *UserAnonymizeContributor) selectSQL(plain, signup string) string {
+	if s.signup {
+		return signup
+	}
+	return plain
 }
 
 func (s *UserAnonymizeContributor) complete(ctx context.Context, tx pgx.Tx, scope kernel.UserAnonymizeCascadeScope, admission kernel.UserAnonymizeConsumerAdmission, progress userAnonymizeProgress) (UserAnonymizeResult, error) {
@@ -403,12 +450,22 @@ func userAnonymizeFailure(ctx context.Context) error {
 // A mapping is erased when it keeps no display label or last-used time.
 const userAnonymizeMappingLive = `(m.display_label IS NOT NULL OR m.last_used_at IS NOT NULL)`
 
+// userAnonymizeSignupSubject selects passkey-first signup contexts whose
+// admission names the user.
+const userAnonymizeSignupSubject = `(u.tenant_id=$1 AND identity_passkey.signup_context_user(u.admission)=$2)`
+
 const userAnonymizePresentSQL = `SELECT EXISTS(SELECT 1 FROM identity_passkey.user_handles h WHERE h.tenant_id=$1 AND h.user_id=$2)
  OR EXISTS(SELECT 1 FROM identity_passkey.enrollment_contexts e WHERE e.tenant_id=$1 AND e.user_id=$2)`
+
+const userAnonymizePresentSignupSQL = userAnonymizePresentSQL + `
+ OR EXISTS(SELECT 1 FROM identity_passkey.signup_contexts u WHERE ` + userAnonymizeSignupSubject + `)`
 
 const userAnonymizeRemainingSQL = `SELECT EXISTS(SELECT 1 FROM identity_passkey.enrollment_contexts e WHERE e.tenant_id=$1 AND e.user_id=$2)
  OR EXISTS(SELECT 1 FROM identity_passkey.signin_contexts s WHERE s.tenant_id=$1 AND s.user_id=$2)
  OR EXISTS(SELECT 1 FROM identity_passkey.credentials m WHERE m.tenant_id=$1 AND m.user_id=$2 AND ` + userAnonymizeMappingLive + `)`
+
+const userAnonymizeRemainingSignupSQL = userAnonymizeRemainingSQL + `
+ OR EXISTS(SELECT 1 FROM identity_passkey.signup_contexts u WHERE ` + userAnonymizeSignupSubject + `)`
 
 const eraseUserAnonymizeEnrollmentsSQL = `DELETE FROM identity_passkey.enrollment_contexts WHERE (rp_namespace,ceremony_id) IN (
  SELECT e.rp_namespace,e.ceremony_id FROM identity_passkey.enrollment_contexts e WHERE e.tenant_id=$1 AND e.user_id=$2
@@ -417,6 +474,10 @@ const eraseUserAnonymizeEnrollmentsSQL = `DELETE FROM identity_passkey.enrollmen
 const eraseUserAnonymizeSigninsSQL = `DELETE FROM identity_passkey.signin_contexts WHERE (rp_namespace,ceremony_id) IN (
  SELECT s.rp_namespace,s.ceremony_id FROM identity_passkey.signin_contexts s WHERE s.tenant_id=$1 AND s.user_id=$2
  ORDER BY s.rp_namespace,s.ceremony_id LIMIT $3 FOR UPDATE)`
+
+const eraseUserAnonymizeSignupsSQL = `DELETE FROM identity_passkey.signup_contexts WHERE (rp_namespace,ceremony_id) IN (
+ SELECT u.rp_namespace,u.ceremony_id FROM identity_passkey.signup_contexts u WHERE ` + userAnonymizeSignupSubject + `
+ ORDER BY u.rp_namespace,u.ceremony_id LIMIT $3 FOR UPDATE)`
 
 const eraseUserAnonymizeMappingsSQL = `UPDATE identity_passkey.credentials SET display_label=NULL,last_used_at=NULL,metadata_version=metadata_version+1
  WHERE (rp_namespace,credential_id) IN (SELECT m.rp_namespace,m.credential_id FROM identity_passkey.credentials m WHERE m.tenant_id=$1 AND m.user_id=$2 AND ` + userAnonymizeMappingLive + `

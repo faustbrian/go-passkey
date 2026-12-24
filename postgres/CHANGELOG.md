@@ -5,11 +5,13 @@
 - Add `UserAnonymizeContributor`, the `passkey` consumer of user
   anonymization, and `UserAnonymizeMigrationSource`. In bounded batches under
   the kernel's pending admission and lawful-hold lock it deletes the user's
-  enrollment and signin contexts and clears every mapping's display label and
-  last-used time, keeping the opaque user handle and the mapping, reference and
-  credential IDs as pseudonymous tombstones. The final batch stores one signed
-  `LifecycleAcknowledgementV1` (applied, or not-applicable when the user had no
-  passkey rows), which `Status` and the trusted same-primary
+  enrollment and signin contexts and, when `Signup` is selected, the
+  passkey-first signup contexts whose admission names the user, and clears
+  every mapping's display label and last-used time, keeping the opaque user
+  handle and the mapping, reference and credential IDs as pseudonymous
+  tombstones. The final batch stores one signed `LifecycleAcknowledgementV1`
+  (applied, or not-applicable when the user had no passkey handle or
+  enrollment context), which `Status` and the trusted same-primary
   `ReadUserAnonymizePasskeyCompletion` authenticate.
 
 - Record a WebAuthn clone verdict on signin. A genuine assertion that does not

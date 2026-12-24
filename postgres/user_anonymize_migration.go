@@ -10,7 +10,8 @@ import (
 
 // UserAnonymizeMigrationSource adds the passkey anonymization checkpoint and
 // the subject indexes its bounded erasure batches read. Install every phase
-// after the mapping, signin and UserAnonymizeAuthorityMigrationSource schemas
+// after the mapping, signin, signup and UserAnonymizeAuthorityMigrationSource
+// schemas
 // and the kernel UserAnonymizeCascadeMigrationSource, before selecting
 // UserAnonymizeContributor. The checkpoint phase only adds a table; each index
 // builds concurrently outside a transaction, so ordinary writers keep running.
@@ -19,13 +20,17 @@ type UserAnonymizeMigrationSource struct {
 	CheckpointVersion        migrations.Version
 	EnrollmentSubjectVersion migrations.Version
 	SigninSubjectVersion     migrations.Version
+	// SignupSubjectVersion, when set, adds the signup context subject index;
+	// set it exactly when SignupMigrationSource is installed.
+	SignupSubjectVersion migrations.Version
 }
 
 // Load returns the ordered phases without I/O. The composition owns the
 // permanent version allocations.
 func (s UserAnonymizeMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	if ctx == nil || s.CheckpointVersion == 0 || s.EnrollmentSubjectVersion <= s.CheckpointVersion || s.SigninSubjectVersion <= s.EnrollmentSubjectVersion ||
-		s.SigninSubjectVersion > migrations.Version(math.MaxInt64) {
+		(s.SignupSubjectVersion != 0 && s.SignupSubjectVersion <= s.SigninSubjectVersion) || s.SigninSubjectVersion > migrations.Version(math.MaxInt64) ||
+		s.SignupSubjectVersion > migrations.Version(math.MaxInt64) {
 		return nil, identity.InvalidInputError{Field: "passkey_user_anonymize_migrations"}
 	}
 	if err := ctx.Err(); err != nil {
@@ -41,7 +46,11 @@ func (s UserAnonymizeMigrationSource) Load(ctx context.Context) ([]migrations.Mi
 		{s.CheckpointVersion, "identity_passkey_user_anonymize_checkpoint", migrations.TransactionModeDefault, userAnonymizeCheckpointSQL},
 		{s.EnrollmentSubjectVersion, "identity_passkey_user_anonymize_enrollment_index", migrations.TransactionModeNone, userAnonymizeEnrollmentIndexSQL},
 		{s.SigninSubjectVersion, "identity_passkey_user_anonymize_signin_index", migrations.TransactionModeNone, userAnonymizeSigninIndexSQL},
+		{s.SignupSubjectVersion, "identity_passkey_user_anonymize_signup_index", migrations.TransactionModeNone, userAnonymizeSignupIndexSQL},
 	} {
+		if phase.version == 0 {
+			continue
+		}
 		migration, err := migrations.NewMigration(phase.version, phase.name, phase.mode, phase.sql, "")
 		if err != nil {
 			return nil, identity.UnavailableError{}
@@ -92,10 +101,26 @@ END;
 $guard$;
 CREATE TRIGGER user_anonymization_guard BEFORE UPDATE OR DELETE
  ON identity_passkey.user_anonymizations FOR EACH ROW
- EXECUTE FUNCTION identity_passkey.keep_user_anonymization();`
+ EXECUTE FUNCTION identity_passkey.keep_user_anonymization();
+-- The signup admission is UTF-8 JSON written by this owner. Reading its user
+-- through an explicit-encoding function with a pinned search_path and no
+-- session-dependent input makes it indexable. Malformed bytes yield NULL, so
+-- they can never fail an index build or an ordinary signup insert; NULL never
+-- matches an anonymization target.
+CREATE FUNCTION identity_passkey.signup_context_user(admission bytea) RETURNS text
+LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE SET search_path=pg_catalog AS $user$
+BEGIN
+ RETURN pg_catalog.convert_from(admission,'UTF8')::pg_catalog.jsonb OPERATOR(pg_catalog.->>) 'User';
+EXCEPTION WHEN invalid_text_representation OR character_not_in_repertoire OR untranslatable_character THEN
+ RETURN NULL;
+END;
+$user$;`
 
 const userAnonymizeEnrollmentIndexSQL = `CREATE INDEX CONCURRENTLY identity_passkey_enrollment_contexts_subject_idx
  ON identity_passkey.enrollment_contexts(tenant_id,user_id,rp_namespace,ceremony_id)`
 
 const userAnonymizeSigninIndexSQL = `CREATE INDEX CONCURRENTLY identity_passkey_signin_contexts_subject_idx
  ON identity_passkey.signin_contexts(tenant_id,user_id,rp_namespace,ceremony_id) WHERE user_id IS NOT NULL`
+
+const userAnonymizeSignupIndexSQL = `CREATE INDEX CONCURRENTLY identity_passkey_signup_contexts_subject_idx
+ ON identity_passkey.signup_contexts(tenant_id,identity_passkey.signup_context_user(admission),rp_namespace,ceremony_id)`
