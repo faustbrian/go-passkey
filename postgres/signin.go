@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -417,11 +418,23 @@ func (s *SigninService) completeSignin(ctx context.Context, r SigninCompletion, 
 	if err := p.readContext(ctx); err != nil {
 		return SigninResult{}, err
 	}
-	protocol, err := webauthn.NewDiscoverable(s.config().Protocol, webauthn.Dependencies{Store: p})
+	// Only signin records a clone verdict, as its own compromise command.
+	// Management, enrollment and deletion assertions keep the plain denial.
+	selected := s.config().Protocol
+	selected.CloneVerdict = true
+	protocol, err := webauthn.NewDiscoverable(selected, webauthn.Dependencies{Store: p})
 	if err != nil {
 		return SigninResult{}, err
 	}
 	verified, err := protocol.VerifyDiscoverableAssertion(ctx, webauthn.VerifyDiscoverableAssertionRequest{Context: p.ceremonyContext(), CeremonyID: r.CeremonyID, Origin: r.Origin, Response: bytes.Clone(r.Response), ExpectedVersion: 1})
+	var cloned webauthn.CloneDetected
+	if errors.As(err, &cloned) {
+		// The committed verdict answers exactly like any denied assertion.
+		if ctx.Err() != nil {
+			return SigninResult{}, ctx.Err()
+		}
+		return SigninResult{}, identity.ForbiddenError{}
+	}
 	if err != nil {
 		if p.finalization == nil {
 			// Before genuine signature verification, protocol/lookup error
