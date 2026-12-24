@@ -46,3 +46,17 @@ func TestPasskeySessionAuthorityRejectsMissingOwnedComposition(t *testing.T) {
 		t.Fatal("zero Work granted passkey authority")
 	}
 }
+
+func TestPasskeyOrganizationActorFencesRejectZeroComposition(t *testing.T) {
+	var authority SessionAuthority
+	if err := authority.RequireOrganizationActorPasskeySession(context.Background(), kernel.Work{}, nil, "rp-a", session.Session{}); err == nil {
+		t.Fatal("zero authority fenced an organization actor's passkey session")
+	}
+	if err := authority.RequireOrganizationActorMFAPasskeySession(context.Background(), kernel.Work{}, nil, "rp-a", session.Session{}); err == nil {
+		t.Fatal("zero authority fenced an organization actor's passkey/TOTP session")
+	}
+	//glippy:ignore nil-context -- this test proves a nil context is rejected.
+	if err := authority.RequireOrganizationActorMFAPasskeySession(nil, kernel.Work{}, nil, "rp-a", session.Session{}); err == nil {
+		t.Fatal("nil context admitted")
+	}
+}
