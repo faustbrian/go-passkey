@@ -244,11 +244,23 @@ func TestKeyedOptionsRecoverActualCommitDisconnect(t *testing.T) {
 			f := newEnrollmentFixture(t)
 			c := f.service.config()
 			c.OptionsRequests = keyedFixtureConfig(t, f, *c.Coordinator.QueryPolicy)
-			c.Coordinator.LeaseDuration = 100 * time.Millisecond
+			// A lease long enough that ordinary work never outlasts it; the
+			// fault expires it at the disconnect, so recovery is reached at an
+			// exact point rather than by a timing race.
+			c.Coordinator.LeaseDuration = 30 * time.Second
 			r := f.request(t, false)
 			r.Primary.CommandID = ""
 			request := KeyedRegistrationOptionsRequest{RegistrationRequest: r, IdempotencyKey: optionsKey(t, "disconnect-register-options")}
-			fault := &enrollmentCommitFault{before: before, marker: "INSERT INTO webauthn.ceremonies", beforeErrorDelay: 2 * c.Coordinator.LeaseDuration}
+			fault := &enrollmentCommitFault{before: before, marker: "INSERT INTO webauthn.ceremonies"}
+			fault.disconnected = func() {
+				// The fixture database holds only this command, so expiring
+				// every live lease expires exactly its lease.
+				ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+				defer stop()
+				if _, err := f.pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE lease_until>clock_timestamp()`); err != nil {
+					t.Error("expire disconnected command lease", err)
+				}
+			}
 			pool, err := database.Connect(f.ctx, database.Config{DSN: f.pool.Raw().Config().ConnConfig.ConnString(), MaxConns: 3, Configure: func(p *database.PoolConfig) error {
 				p.ConnConfig.Database = f.pool.Raw().Config().ConnConfig.Database
 				p.ConnConfig.DialFunc = fault.dial
