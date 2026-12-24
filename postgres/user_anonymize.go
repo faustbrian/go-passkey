@@ -303,11 +303,13 @@ func (s *UserAnonymizeContributor) Ready(ctx context.Context) error {
 }
 
 func (s *UserAnonymizeContributor) requireSignupSelection(ctx context.Context, reader userAnonymizeReader) error {
-	var installed bool
-	if err := reader.QueryRow(ctx, `SELECT to_regclass('identity_passkey.signup_contexts') IS NOT NULL`).Scan(&installed); err != nil {
+	var installed, indexed bool
+	if err := reader.QueryRow(ctx, userAnonymizeSignupReadySQL).Scan(&installed, &indexed); err != nil {
 		return userAnonymizeFailure(ctx)
 	}
-	if installed != s.signup {
+	// With Signup on, the subject index must be valid and ready too, so
+	// erasure never seq-scans every tenant's signup contexts.
+	if installed != s.signup || s.signup && !indexed {
 		return identity.UnavailableError{}
 	}
 	return nil
@@ -505,3 +507,10 @@ const readUserAnonymizeCheckpointSQL = `SELECT a.acknowledgement,a.occurred_at,a
  WHERE a.tenant_id=$1 AND a.cascade_id=$2 AND a.generation=$3::text::numeric AND a.user_id=$4 AND c.user_id=a.user_id
  AND c.retention_policy_version=$5::text::numeric AND a.consumer_id='passkey' AND a.acknowledgement IS NOT NULL
  AND a.manifest_version=c.manifest_version AND a.privacy_epoch=c.privacy_epoch AND j.state='committed'`
+
+// userAnonymizeSignupReadySQL reports the signup table and whether its
+// subject index is installed, valid and ready.
+const userAnonymizeSignupReadySQL = `SELECT to_regclass('identity_passkey.signup_contexts') IS NOT NULL,
+ EXISTS(SELECT 1 FROM pg_catalog.pg_index x JOIN pg_catalog.pg_class i ON i.oid=x.indexrelid
+ JOIN pg_catalog.pg_namespace n ON n.oid=i.relnamespace
+ WHERE n.nspname='identity_passkey' AND i.relname='identity_passkey_signup_contexts_subject_idx' AND x.indisvalid AND x.indisready)`

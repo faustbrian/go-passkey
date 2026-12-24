@@ -102,13 +102,16 @@ $guard$;
 CREATE TRIGGER user_anonymization_guard BEFORE UPDATE OR DELETE
  ON identity_passkey.user_anonymizations FOR EACH ROW
  EXECUTE FUNCTION identity_passkey.keep_user_anonymization();
--- The signup admission is UTF-8 JSON written by this owner. Reading its user
--- through an explicit-encoding function with a pinned search_path and no
--- session-dependent input makes it indexable. Malformed bytes yield NULL, so
+-- The signup admission is UTF-8 JSON written by this owner. IMMUTABLE is
+-- justified because the result depends only on the bytes: convert_from names
+-- UTF8 explicitly instead of the client or database encoding, search_path is
+-- pinned to pg_catalog and every cast and operator is schema-qualified, and
+-- no GUC, time, table or session state is read. Malformed bytes yield NULL, so
 -- they can never fail an index build or an ordinary signup insert; NULL never
--- matches an anonymization target.
+-- matches an anonymization target. The exception handler makes the function
+-- parallel restricted rather than safe.
 CREATE FUNCTION identity_passkey.signup_context_user(admission bytea) RETURNS text
-LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL SAFE SET search_path=pg_catalog AS $user$
+LANGUAGE plpgsql IMMUTABLE STRICT PARALLEL RESTRICTED SET search_path=pg_catalog AS $user$
 BEGIN
  RETURN pg_catalog.convert_from(admission,'UTF8')::pg_catalog.jsonb OPERATOR(pg_catalog.->>) 'User';
 EXCEPTION WHEN invalid_text_representation OR character_not_in_repertoire OR untranslatable_character THEN

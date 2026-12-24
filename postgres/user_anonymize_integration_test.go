@@ -218,8 +218,22 @@ func TestUserAnonymizeErasesPasskeySignupContexts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, step := range steps {
+	// Without the signup subject index, Signup on is not ready.
+	for _, step := range steps[:len(steps)-1] {
 		anonymizeExec(t, ctx, pool, step.UpSQL())
+	}
+	unindexed := passkeyAnonymizeConfig(t)
+	unindexed.Signup = true
+	early, err := NewUserAnonymizeContributor(pool, unindexed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := early.Ready(ctx); err == nil {
+		t.Fatal("Signup was ready without its subject index")
+	}
+	anonymizeExec(t, ctx, pool, steps[len(steps)-1].UpSQL())
+	if err := early.Ready(ctx); err != nil {
+		t.Fatal("Signup with its subject index was not ready", err)
 	}
 	config := passkeyAnonymizeConfig(t)
 	scope := passkeyAnonymizeAdmission(t, ctx, pool, created, r.CommandID, config)
