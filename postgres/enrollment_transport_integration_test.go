@@ -22,8 +22,11 @@ type enrollmentCommitFault struct {
 	marker string // Optional final-effect marker for other native workflows.
 	cancel context.CancelFunc
 	hit    atomic.Bool
-	// Delay returning the disconnect so recovery observes an expired lease.
-	beforeErrorDelay time.Duration
+	// disconnected, when set, runs synchronously right after the injected
+	// disconnect and before the driver sees it, so a test can move the
+	// command into its recovery state (for example expire its lease) at an
+	// exact point instead of racing a short lease.
+	disconnected func()
 }
 
 func TestEnrollmentFaultReaderPreservesPartialFrame(t *testing.T) {
@@ -81,7 +84,9 @@ func (c *enrollmentCommitConn) Write(p []byte) (int, error) {
 	}
 	if c.fault.cancel == nil && c.fault.before && c.mutation.Load() && len(p) >= 5 && p[0] == 'Q' && bytes.EqualFold(p[5:], []byte("commit\x00")) && c.fault.hit.CompareAndSwap(false, true) {
 		_ = c.Conn.Close()
-		time.Sleep(c.fault.beforeErrorDelay)
+		if c.fault.disconnected != nil {
+			c.fault.disconnected()
+		}
 		return 0, io.ErrUnexpectedEOF
 	}
 	return c.Conn.Write(p)
@@ -106,6 +111,9 @@ func (c *enrollmentCommitConn) Read(p []byte) (int, error) {
 		message := c.pending[:int(size)+1]
 		if c.fault.cancel == nil && !c.fault.before && message[0] == 'C' && bytes.Equal(message[5:], []byte("COMMIT\x00")) && c.mutation.Load() && c.fault.hit.CompareAndSwap(false, true) {
 			_ = c.Conn.Close()
+			if c.fault.disconnected != nil {
+				c.fault.disconnected()
+			}
 			return 0, io.ErrUnexpectedEOF
 		}
 		if message[0] == 'Z' && len(message) == 6 && message[5] == 'I' {
