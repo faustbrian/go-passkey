@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `ReadUserAnonymizePasskeyCompletion` wraps an absent checkpoint in
+  `kernel.ErrUserAnonymizeCompletionPending`, keeping
+  `ErrUserAnonymizeCheckpointAbsent` in the chain, so the kernel owner
+  application's callers retry. Every other error is unchanged.
+
 - Add `UserAnonymizeContributor`, the `passkey` consumer of user
   anonymization, and `UserAnonymizeMigrationSource`. In bounded batches under
   the kernel's pending admission and lawful-hold lock it deletes the user's
